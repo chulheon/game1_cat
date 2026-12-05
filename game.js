@@ -1,0 +1,2812 @@
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// 화면 요소들
+const hudStage = document.getElementById('hud-stage');
+const hudDifficulty = document.getElementById('hud-difficulty');
+const hudTime = document.getElementById('hud-time');
+const progressFill = document.getElementById('progress-fill');
+
+const screenStart = document.getElementById('screen-start');
+const screenStageSelect = document.getElementById('screen-stage-select');
+const screenClear = document.getElementById('screen-clear');
+const screenVictory = document.getElementById('screen-victory');
+const screenTimeout = document.getElementById('screen-timeout');
+
+const clearTitle = document.getElementById('clear-title');
+const clearDesc = document.getElementById('clear-desc');
+
+const diffButtons = document.querySelectorAll('.diff-btn');
+const stageSelectButtons = document.querySelectorAll('.stage-select-btn');
+const btnStart = document.getElementById('btn-start');
+const btnCloseStageSelect = document.getElementById('btn-close-stage-select');
+const btnNext = document.getElementById('btn-next');
+const btnReplay = document.getElementById('btn-replay');
+const btnTimeoutReplay = document.getElementById('btn-timeout-replay');
+const btnHome = document.getElementById('btn-home');
+
+// 게임 기본 설정
+const VIEW_WIDTH = 960;
+const VIEW_HEIGHT = 540;
+const GROUND_Y = 460;
+const GRAVITY = 0.45; // 중력을 낮춰서 점프 체공 시간을 늘렸어요
+const JUMP_FORCE = -15.5; // 점프력을 더 높였어요
+
+// 난이도 5단계 설정 (난이도에 따라 고양이 체력, 고양이 데미지, 마왕 데미지도 바뀌어요!)
+const DIFFICULTY_SETTINGS = {
+  1: { name: '1단계 (아주 쉬움)', rainSpeedMul: 0.65, rainRateMul: 0.55, lightningMul: 0.6, playerMaxHp: 70, playerDmgMul: 1.5, bossDmgMul: 0.7 },
+  2: { name: '2단계 (쉬움)', rainSpeedMul: 0.8, rainRateMul: 0.75, lightningMul: 0.75, playerMaxHp: 60, playerDmgMul: 1.25, bossDmgMul: 0.85 },
+  3: { name: '3단계 (보통)', rainSpeedMul: 0.95, rainRateMul: 0.9, lightningMul: 0.9, playerMaxHp: 50, playerDmgMul: 1.0, bossDmgMul: 1.0 },
+  4: { name: '4단계 (어려움)', rainSpeedMul: 1.1, rainRateMul: 1.1, lightningMul: 1.05, playerMaxHp: 40, playerDmgMul: 0.85, bossDmgMul: 1.25 },
+  5: { name: '5단계 (아주 어려움)', rainSpeedMul: 1.25, rainRateMul: 1.35, lightningMul: 1.25, playerMaxHp: 30, playerDmgMul: 0.7, bossDmgMul: 1.5 },
+};
+
+// 스테이지 3개 설정
+const STAGE_CONFIGS = {
+  1: {
+    worldWidth: 2200,
+    baseRainSpeed: 4.2,
+    baseRainInterval: 20, // 빗방울 양 증가
+    puddleCount: 0, // 1스테이지는 물웅덩이가 없어요!
+    puddleMinWidth: 0,
+    puddleMaxWidth: 0,
+    hasLightning: false,
+    skyTop: '#334155',
+    skyBottom: '#64748b',
+  },
+  2: {
+    worldWidth: 2600,
+    baseRainSpeed: 5.2, // 1스테이지보다 조금 더 빨라요
+    baseRainInterval: 14, // 빗방울 양 증가
+    puddleCount: 5,
+    puddleMinWidth: 75,
+    puddleMaxWidth: 95,
+    hasLightning: false,
+    skyTop: '#1e293b',
+    skyBottom: '#475569',
+  },
+  3: {
+    worldWidth: 3000,
+    baseRainSpeed: 5.8,
+    baseRainInterval: 10, // 빗방울 양 증가
+    puddleCount: 5,
+    puddleMinWidth: 90, // 3스테이지 물웅덩이를 살짝 작게 줄였어요
+    puddleMaxWidth: 105,
+    hasLightning: true, // 3스테이지에는 번개가 쳐요!
+    skyTop: '#020617', // 3스테이지는 좀 더 어둡게!
+    skyBottom: '#1e293b',
+    isHell: false,
+  },
+  4: {
+    worldWidth: 3200,
+    baseRainSpeed: 6.0,
+    baseRainInterval: 10,
+    puddleCount: 5,
+    puddleMinWidth: 90,
+    puddleMaxWidth: 105,
+    hasLightning: true,
+    skyTop: '#2a0808', // 지옥 배경 (어두운 붉은색)
+    skyBottom: '#7f1d1d',
+    isHell: true, // 4스테이지는 지옥 버전!
+    isSpace: false,
+  },
+  5: {
+    worldWidth: 3400,
+    baseRainSpeed: 6.5, // 기본 지옥(4스테이지)보다 조금 더 어려워요
+    baseRainInterval: 8,
+    puddleCount: 6,
+    puddleMinWidth: 90,
+    puddleMaxWidth: 110,
+    hasLightning: true,
+    hasLightningBarrage: true, // 10초마다 10개 연속 번개!
+    skyTop: '#2a0808', // 지옥 배경
+    skyBottom: '#7f1d1d',
+    isHell: true,
+    isSpace: false,
+  },
+  6: {
+    worldWidth: 3600,
+    baseRainSpeed: 7.0, // 5스테이지보다 조금 더 어려워요
+    baseRainInterval: 7,
+    puddleCount: 6,
+    puddleMinWidth: 95,
+    puddleMaxWidth: 115,
+    hasLightning: true,
+    hasLightningBarrage: true,
+    hasBigMeteors: true, // 중간중간 큰 운석이 떨어져요!
+    skyTop: '#2a0808',
+    skyBottom: '#7f1d1d',
+    isHell: true,
+    isSpace: false,
+  },
+  7: {
+    worldWidth: 3600,
+    baseRainSpeed: 6.5,
+    baseRainInterval: 11,
+    puddleCount: 6,
+    puddleMinWidth: 85,
+    puddleMaxWidth: 105,
+    hasLightning: true,
+    hasLightningBarrage: true, // 7스테이지(우주): 연속 거대 운석 시스템!
+    hasBigMeteors: true,
+    skyTop: '#020617', // 우주 배경
+    skyBottom: '#1e1b4b',
+    isHell: false,
+    isSpace: true, // 7스테이지는 우주 버전!
+  },
+  8: {
+    worldWidth: 3800,
+    baseRainSpeed: 7.2, // 7스테이지보다 조금 더 어려워요
+    baseRainInterval: 9,
+    puddleCount: 7,
+    puddleMinWidth: 90,
+    puddleMaxWidth: 110,
+    hasLightning: true,
+    hasLightningBarrage: true,
+    hasBigMeteors: true,
+    hasBlackHole: true, // 2분마다 스폰 지점 위에 블랙홀 등장!
+    blackHoleInterval: 7200,
+    skyTop: '#020617',
+    skyBottom: '#1e1b4b',
+    isHell: false,
+    isSpace: true,
+  },
+  9: {
+    worldWidth: 4000,
+    baseRainSpeed: 8.5, // 소행성과 운석이 훨씬 빨라요!
+    baseRainInterval: 7,
+    puddleCount: 7,
+    puddleMinWidth: 95,
+    puddleMaxWidth: 115,
+    hasLightning: true,
+    hasLightningBarrage: true,
+    hasBigMeteors: true,
+    hasBlackHole: true,
+    blackHoleInterval: 3600, // 9스테이지는 1분마다 블랙홀 등장!
+    skyTop: '#020617',
+    skyBottom: '#1e1b4b',
+    isHell: false,
+    isSpace: true,
+  },
+  10: {
+    worldWidth: 1600, // 그전보다 짧아요!
+    baseRainSpeed: 0,
+    baseRainInterval: 99999,
+    puddleCount: 0,
+    puddleMinWidth: 0,
+    puddleMaxWidth: 0,
+    hasLightning: false,
+    hasLightningBarrage: false,
+    hasBigMeteors: false,
+    hasBlackHole: false,
+    noHazards: true, // 장애물이 없어요!
+    isDemonCastle: true, // 끝에 거대한 마왕성!
+    skyTop: '#020617', // 우주 배경
+    skyBottom: '#1e1b4b',
+    isHell: false,
+    isSpace: true, // 우주복 입은 고양이 + 우주 배경!
+  },
+  11: {
+    worldWidth: 2800,
+    baseRainSpeed: 0,
+    baseRainInterval: 99999,
+    puddleCount: 0,
+    puddleMinWidth: 0,
+    puddleMaxWidth: 0,
+    hasLightning: false,
+    hasLightningBarrage: false,
+    hasBigMeteors: false,
+    hasBlackHole: false,
+    noHazards: true,
+    isCorridor: true, // 마왕성 복도!
+    skyTop: '#1c1917',
+    skyBottom: '#292524',
+    isHell: false,
+    isSpace: true,
+  },
+};
+
+// 게임 상태
+let gameState = 'menu'; // 'menu' | 'playing' | 'clear' | 'victory' | 'timeout'
+let selectedDifficulty = 1;
+let currentStage = 1;
+let cameraX = 0;
+let frameCount = 0;
+let alertMessage = '';
+let alertTimer = 0;
+let timeLeftSeconds = 300; // 5분 (300초)
+let invincibleTimer = 0; // 우산/갑옷 무적 시간 (5초 = 300프레임)
+let godMode = false; // F2 테스트용 무적 모드
+
+// 키보드 입력 상태
+const keys = {
+  left: false,
+  right: false,
+  jump: false,
+};
+
+// 고양이(주인공) 정보
+const cat = {
+  x: 80,
+  y: GROUND_Y - 44,
+  width: 46,
+  height: 44,
+  vx: 0,
+  vy: 0,
+  speed: 2.6, // 고양이 속도를 줄였어요
+  onGround: true,
+  facing: 1, // 1: 오른쪽, -1: 왼쪽
+  walkAnim: 0,
+};
+
+// 장애물 및 나무 목록
+let puddles = [];
+let trees = [];
+let clouds = [];
+let raindrops = [];
+let groundFires = []; // 큰 운석이 떨어진 자리의 불길 (3초 지속)
+let corridorMonsters = []; // 11스테이지 마왕성 복도 몬스터 10마리
+let lightnings = [];
+let lightningTimer = 0;
+let barrageTimer = 1200; // 20초(1200프레임)마다 연속 번개
+let barrageRemaining = 0;
+let barrageIntervalTimer = 0;
+let blackHoleTimer = 7200; // 2분(7200프레임)마다 블랙홀 등장
+let blackHoleActiveTimer = 0;
+let enteringCastleTimer = 0; // 마왕성 안으로 들어갈 때 화면이 검은색으로 바뀌는 타이머
+let inCastleCorridor = false; // 10스테이지 마왕성 복도 안에 있는지 여부
+let inBossRoom = false; // 10스테이지 마왕의 방 안에 있는지 여부
+let slashTimer = 0; // 좌클릭 공격 모션 타이머
+let boss = { x: 700, y: GROUND_Y - 110, width: 80, height: 110, vx: 2.0, hp: 500, maxHp: 500, talked: false, alive: true };
+let bossPortal = null;
+let bossProjectiles = []; // 마왕의 마법 공격
+let playerProjectiles = []; // 마법 고양이의 원거리 공격 (J: 일반, K: 궁극기)
+let ultCharge = 0; // 궁극기 게이지 (0 ~ 10)
+let superCharge = 0; // 전체 공격(H) 게이지 (0 ~ 5)
+let playerSuperFlashTimer = 0; // 전체 공격(H) 화면 번쩍임 타이머
+let playerHp = 50; // 마왕의 방에서 고양이 체력 (50)
+let bossAttackTimer = 60;
+let bossEventTimer = 300;
+let bossHealTimer = 420; // 가끔씩 회복 아이템 등장 타이머
+let healItem = null; // 회복 아이템
+let bossUltWarnTimer = 0; // 마왕 전체 공격 경고 타이머 (2초)
+let bossUltFlashTimer = 0; // 마왕 전체 공격 번쩍임
+const bossWall = { x: 240, y: GROUND_Y - 110, width: 34, height: 110 }; // 전체 공격을 막아주는 벽!
+let umbrellaItem = null;
+let flyingUmbrella = null;
+
+// --- 소리 만들기 (Web Audio API) ---
+let audioCtx = null;
+
+function initAudio() {
+  if (!audioCtx) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (AudioContext) audioCtx = new AudioContext();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+
+function playJumpSound() {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(280, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(560, audioCtx.currentTime + 0.14);
+  gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.15);
+}
+
+function playSplashSound() {
+  if (!audioCtx) return;
+  const bufferSize = audioCtx.sampleRate * 0.18;
+  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+  }
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = buffer;
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(900, audioCtx.currentTime);
+
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.18);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  noise.start();
+}
+
+function playClearSound() {
+  if (!audioCtx) return;
+  const notes = [523.25, 659.25, 783.99, 1046.5]; // 도 미 솔 도!
+  notes.forEach((freq, idx) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    const start = audioCtx.currentTime + idx * 0.11;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.2, start);
+    gain.gain.exponentialRampToValueAtTime(0.01, start + 0.25);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + 0.25);
+  });
+}
+
+function playStarSound() {
+  if (!audioCtx) return;
+  const notes = [587.33, 739.99, 880, 1174.66];
+  notes.forEach((freq, idx) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    const start = audioCtx.currentTime + idx * 0.06;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.18, start);
+    gain.gain.exponentialRampToValueAtTime(0.01, start + 0.18);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + 0.18);
+  });
+}
+
+function playBlackHoleSound() {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(55, audioCtx.currentTime + 0.8);
+  gain.gain.setValueAtTime(0.22, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.85);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.85);
+}
+
+// --- 배경음악 (BGM) ---
+let bgmTimerId = null;
+let bgmStep = 0;
+const BGM_BY_STAGE = {
+  1: {
+    notes: [523.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 659.25], // 경쾌하고 평화로운 느낌
+    type: 'sine',
+    interval: 320,
+  },
+  2: {
+    notes: [392.0, 440.0, 493.88, 523.25, 493.88, 440.0, 392.0, 329.63], // 기존 배경음악
+    type: 'sine',
+    interval: 340,
+  },
+  3: {
+    notes: [220.0, 233.08, 220.0, 261.63, 220.0, 207.65, 220.0, 293.66], // 긴장감 있는 느낌
+    type: 'triangle',
+    interval: 230,
+  },
+  4: {
+    notes: [146.83, 155.56, 146.83, 196.0, 146.83, 138.59, 130.81, 164.81], // 지옥 버전 배경음악
+    type: 'sawtooth',
+    interval: 210,
+  },
+  5: {
+    notes: [164.81, 196.0, 220.0, 207.65, 196.0, 164.81, 146.83, 164.81], // 5스테이지(지옥 심화) 전용 보스 느낌 배경음악!
+    type: 'square',
+    interval: 175,
+  },
+  6: {
+    notes: [196.0, 220.0, 246.94, 261.63, 246.94, 220.0, 185.0, 196.0], // 6스테이지(지옥) 전용 배경음악!
+    type: 'sawtooth',
+    interval: 165,
+  },
+  7: {
+    notes: [261.63, 329.63, 392.0, 523.25, 493.88, 392.0, 329.63, 293.66], // 7스테이지(우주) 웅장한 배경음악!
+    type: 'triangle',
+    interval: 360,
+  },
+  8: {
+    notes: [196.0, 246.94, 293.66, 392.0, 369.99, 293.66, 246.94, 220.0], // 8스테이지(우주 심화) 더 웅장한 배경음악!
+    type: 'triangle',
+    interval: 320,
+  },
+  9: {
+    notes: [98.0, 110.0, 123.47, 146.83, 130.81, 110.0, 98.0, 82.41], // 9스테이지(우주 최종) 웅장한 낮은 음 배경음악!
+    type: 'triangle',
+    interval: 380,
+  },
+  10: {
+    notes: [110.0, 116.54, 110.0, 103.83, 98.0, 103.83, 110.0, 82.41], // 10스테이지(마왕성) 악마가 나올 것 같은 음악!
+    type: 'sawtooth',
+    interval: 280,
+  },
+  11: {
+    notes: [130.81, 146.83, 155.56, 146.83, 130.81, 116.54, 130.81, 98.0], // 11스테이지(마왕성 복도) 음악!
+    type: 'triangle',
+    interval: 250,
+  },
+};
+
+function startBgm() {
+  stopBgm();
+  const bgm = inBossRoom
+    ? {
+        notes: [146.83, 155.56, 164.81, 155.56, 146.83, 130.81, 146.83, 196.0], // 마왕의 방 긴장되는 보스전 음악!
+        type: 'sawtooth',
+        interval: 160,
+      }
+    : BGM_BY_STAGE[currentStage] || BGM_BY_STAGE[1];
+  bgmTimerId = setInterval(() => {
+    if (gameState !== 'playing' || !audioCtx) return;
+    const freq = bgm.notes[bgmStep % bgm.notes.length];
+    bgmStep++;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = bgm.type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.008, audioCtx.currentTime + 0.28);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.24);
+  }, bgm.interval);
+}
+
+function stopBgm() {
+  if (bgmTimerId) {
+    clearInterval(bgmTimerId);
+    bgmTimerId = null;
+  }
+}
+
+function playLightningSound() {
+  if (!audioCtx) return;
+  const bufferSize = audioCtx.sampleRate * 0.45;
+  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.5);
+  }
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = buffer;
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(420, audioCtx.currentTime);
+
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.35, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.45);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  noise.start();
+}
+
+function playBurnSound() {
+  if (!audioCtx) return;
+  const bufferSize = audioCtx.sampleRate * 0.55;
+  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    // 타닥타닥 타는 느낌의 소리
+    const crackle = Math.random() > 0.92 ? 1.5 : 0.4;
+    data[i] = (Math.random() * 2 - 1) * crackle * (1 - i / bufferSize);
+  }
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = buffer;
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'highpass';
+  filter.frequency.setValueAtTime(700, audioCtx.currentTime);
+
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.22, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.55);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  noise.start();
+}
+
+// 난이도 버튼 클릭 이벤트
+diffButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    diffButtons.forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedDifficulty = Number(btn.dataset.diff);
+  });
+});
+
+// 버튼 이벤트
+btnStart.addEventListener('click', () => {
+  initAudio();
+  currentStage = 1;
+  timeLeftSeconds = 300;
+  startStage(currentStage);
+  startBgm();
+});
+
+stageSelectButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    initAudio();
+    currentStage = Number(btn.dataset.stage);
+    timeLeftSeconds = 300;
+    screenStageSelect.classList.add('hidden');
+    startStage(currentStage);
+    startBgm();
+  });
+});
+
+btnCloseStageSelect.addEventListener('click', () => {
+  screenStageSelect.classList.add('hidden');
+});
+
+btnNext.addEventListener('click', () => {
+  initAudio();
+  currentStage += 1;
+  startStage(currentStage);
+  startBgm();
+});
+
+btnReplay.addEventListener('click', () => {
+  initAudio();
+  currentStage = 1;
+  timeLeftSeconds = 300;
+  startStage(currentStage);
+  startBgm();
+});
+
+btnTimeoutReplay.addEventListener('click', () => {
+  initAudio();
+  currentStage = 1;
+  timeLeftSeconds = 300;
+  startStage(currentStage);
+  startBgm();
+});
+
+btnHome.addEventListener('click', () => {
+  gameState = 'menu';
+  stopBgm();
+  screenStart.classList.remove('hidden');
+  screenClear.classList.add('hidden');
+  screenVictory.classList.add('hidden');
+  screenTimeout.classList.add('hidden');
+});
+
+// 마우스 좌클릭 공격 (마왕의 방에서!)
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  initAudio();
+  if (gameState === 'playing' && inBossRoom && slashTimer === 0) {
+    slashTimer = 12;
+    playJumpSound();
+    if (boss.alive && Math.abs(cat.x + cat.width / 2 - (boss.x + boss.width / 2)) < 150) {
+      boss.hp--;
+      if (boss.hp <= 0) {
+        boss.hp = 0;
+        boss.alive = false;
+        playClearSound();
+        bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+        alertMessage = '🌀 마왕을 물리쳤어요! 포탈로 들어가세요!';
+        alertTimer = 120;
+      }
+    }
+  }
+});
+// 키보드 이벤트 (A / 왼쪽 화살표: 왼쪽, D / 오른쪽 화살표: 오른쪽, 스페이스바: 점프, F1: 스테이지 선택)
+window.addEventListener('keydown', (e) => {
+  initAudio();
+  if (e.code === 'F1') {
+    e.preventDefault(); // 브라우저 도움말 창이 뜨지 않게 막아요
+    if (gameState === 'menu') {
+      screenStageSelect.classList.toggle('hidden');
+    }
+    return;
+  }
+  if (e.code === 'F2') {
+    e.preventDefault();
+    godMode = !godMode;
+    alertMessage = godMode ? '🛡️ 무적 모드 켜짐! (F2로 끄기)' : '무적 모드 꺼짐!';
+    alertTimer = 90;
+    return;
+  }
+  if (e.code === 'F3') {
+    e.preventDefault();
+    if (gameState === 'playing' && STAGE_CONFIGS[currentStage].hasBlackHole) {
+      blackHoleActiveTimer = 300;
+      blackHoleTimer = 7200;
+      playBlackHoleSound();
+      alertMessage = '🕳️ 블랙홀 등장! 스폰 지점으로 빨려 들어가요!';
+      alertTimer = 100;
+    }
+    return;
+  }
+  if (e.code === 'KeyJ') {
+    if (gameState === 'playing' && (inCastleCorridor || inBossRoom) && slashTimer === 0) {
+      slashTimer = 6; // 일반공격 속도: 0.1초(6프레임)마다 1번!
+      playJumpSound();
+      playerProjectiles.push({
+        x: cat.x + cat.width / 2 + cat.facing * 20,
+        y: cat.y + 14,
+        vx: cat.facing * 8.5,
+        width: 16,
+        height: 16,
+        isUlt: false,
+      });
+    }
+    return;
+  }
+  if (e.code === 'KeyK') {
+    if (gameState === 'playing' && (inCastleCorridor || inBossRoom) && ultCharge >= 10) {
+      ultCharge = 0;
+      slashTimer = 18;
+      playerHp = Math.min(DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp, playerHp + 10); // 궁극기 사용 시 체력 10 회복!
+      playStarSound();
+      playerProjectiles.push({
+        x: cat.x + cat.width / 2 + cat.facing * 24,
+        y: cat.y + 4,
+        vx: cat.facing * 10.5,
+        width: 38,
+        height: 38,
+        isUlt: true,
+      });
+    }
+    return;
+  }
+  if (e.code === 'KeyH') {
+    if (gameState === 'playing' && (inCastleCorridor || inBossRoom) && superCharge >= 5) {
+      superCharge = 0;
+      playerSuperFlashTimer = 25;
+      playerHp = Math.min(DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp, playerHp + 20); // 전체공격 사용 시 체력 20 회복!
+      playClearSound();
+      if (inCastleCorridor) {
+        for (const m of corridorMonsters) m.alive = false;
+      }
+      if (inBossRoom && boss.alive) {
+        const superDmg = Math.max(1, Math.round(30 * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+        boss.hp = Math.max(0, boss.hp - superDmg);
+        if (boss.hp <= 0) {
+          boss.alive = false;
+          bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+          alertMessage = '🌀 마왕을 물리쳤어요! 포탈로 들어가세요!';
+          alertTimer = 120;
+        }
+      }
+    }
+    return;
+  }
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
+  if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+  if (e.code === 'Space') {
+    e.preventDefault(); // 화면이 아래로 스크롤되지 않게 막아요
+    keys.jump = true;
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
+  if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+  if (e.code === 'Space') keys.jump = false;
+});
+
+// 모바일 터치 버튼 연동
+function bindHoldButton(id, keyName) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const press = (e) => {
+    e.preventDefault();
+    initAudio();
+    keys[keyName] = true;
+  };
+  const release = (e) => {
+    e.preventDefault();
+    keys[keyName] = false;
+  };
+  el.addEventListener('touchstart', press, { passive: false });
+  el.addEventListener('touchend', release);
+  el.addEventListener('touchcancel', release);
+  el.addEventListener('mousedown', press);
+  el.addEventListener('mouseup', release);
+  el.addEventListener('mouseleave', release);
+}
+
+function bindTapButton(id, keyCode) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const tap = (e) => {
+    e.preventDefault();
+    initAudio();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: keyCode }));
+  };
+  el.addEventListener('touchstart', tap, { passive: false });
+  el.addEventListener('mousedown', tap);
+}
+
+// 가상 조이패드 (드래그로 좌우 이동)
+const joyBase = document.getElementById('joypad-base');
+const joyKnob = document.getElementById('joypad-knob');
+if (joyBase && joyKnob) {
+  let dragging = false;
+  const maxR = 26;
+
+  const updateJoy = (clientX) => {
+    const rect = joyBase.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    let dx = clientX - cx;
+    dx = Math.max(-maxR, Math.min(maxR, dx));
+    joyKnob.style.transform = `translateX(${dx}px)`;
+    keys.left = dx < -8;
+    keys.right = dx > 8;
+  };
+
+  const resetJoy = () => {
+    dragging = false;
+    joyKnob.style.transform = 'translateX(0px)';
+    keys.left = false;
+    keys.right = false;
+  };
+
+  joyBase.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    initAudio();
+    dragging = true;
+    updateJoy(e.touches[0].clientX);
+  }, { passive: false });
+  joyBase.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (dragging) updateJoy(e.touches[0].clientX);
+  }, { passive: false });
+  joyBase.addEventListener('touchend', resetJoy);
+  joyBase.addEventListener('touchcancel', resetJoy);
+
+  joyBase.addEventListener('mousedown', (e) => {
+    initAudio();
+    dragging = true;
+    updateJoy(e.clientX);
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (dragging) updateJoy(e.clientX);
+  });
+  window.addEventListener('mouseup', () => {
+    if (dragging) resetJoy();
+  });
+}
+
+bindHoldButton('touch-jump', 'jump');
+bindTapButton('touch-j', 'KeyJ');
+bindTapButton('touch-k', 'KeyK');
+bindTapButton('touch-h', 'KeyH');
+bindTapButton('touch-f1', 'F1');
+bindTapButton('touch-f2', 'F2');
+bindTapButton('touch-f3', 'F3');
+
+function startStage(stageNum) {
+  gameState = 'playing';
+  timeLeftSeconds = 300; // 스테이지를 시작할 때마다 5분 타이머 초기화!
+  blackHoleTimer = STAGE_CONFIGS[stageNum].blackHoleInterval || 7200; // 스테이지별 블랙홀 간격!
+  inCastleCorridor = false;
+  inBossRoom = false;
+  screenStart.classList.add('hidden');
+  screenClear.classList.add('hidden');
+  screenVictory.classList.add('hidden');
+  screenTimeout.classList.add('hidden');
+
+  resetCatAndHazards();
+  updateHUD();
+}
+
+function generateRandomPuddles(stage) {
+  puddles = [];
+  if (stage.puddleCount <= 0) return;
+
+  let currentX = 280 + Math.random() * 160;
+  const maxEndX = stage.worldWidth - 280;
+
+  for (let i = 0; i < stage.puddleCount; i++) {
+    const width =
+      stage.puddleMinWidth +
+      Math.random() * (stage.puddleMaxWidth - stage.puddleMinWidth);
+    if (currentX + width > maxEndX) break;
+
+    puddles.push({ x: currentX, width });
+    // 다음 물웅덩이까지 랜덤한 간격 (점프할 수 있는 최소 간격 180px 확보)
+    currentX += width + 180 + Math.random() * 260;
+  }
+}
+
+function generateTrees(stage) {
+  trees = [];
+  if (stage.isSpace || stage.noHazards) return; // 우주, 마왕성 스테이지는 나무/바위가 없어요!
+  const count = currentStage === 1 ? 3 : 4;
+  const step = (stage.worldWidth - 500) / count;
+  for (let i = 0; i < count; i++) {
+    const tx = 260 + i * step + Math.random() * 110;
+    trees.push({
+      x: tx,
+      canopyWidth: 96,
+      trunkHeight: 90,
+      state: 'alive', // 'alive' | 'burning' | 'gone'
+      burnTimer: 0,
+    });
+  }
+}
+
+function generateClouds(stage) {
+  clouds = [];
+  const count = 10;
+  for (let i = 0; i < count; i++) {
+    clouds.push({
+      x: Math.random() * stage.worldWidth,
+      y: 45 + Math.random() * 110,
+      scale: 0.7 + Math.random() * 0.7,
+      speed: 0.3 + Math.random() * 0.5, // 왼쪽으로 흐르는 속도
+    });
+  }
+}
+
+function generateUmbrellaItem(stage) {
+  if (stage.noHazards) {
+    umbrellaItem = null; // 장애물이 없는 10스테이지는 무적 아이템도 없어요!
+    return;
+  }
+  // 스테이지 중간쯤(35% ~ 65%)에 랜덤으로 1개 생성
+  const minX = stage.worldWidth * 0.35;
+  const maxX = stage.worldWidth * 0.65;
+  umbrellaItem = {
+    x: minX + Math.random() * (maxX - minX),
+    y: GROUND_Y - 120 - Math.random() * 40,
+    width: 34,
+    height: 34,
+    collected: false,
+  };
+}
+
+function generateCorridorMonsters(stage) {
+  corridorMonsters = [];
+  if (!stage.isCorridor) return;
+  for (let i = 0; i < 10; i++) {
+    const mx = 320 + i * 215;
+    corridorMonsters.push({
+      x: mx,
+      y: GROUND_Y - 36,
+      width: 36,
+      height: 36,
+      vx: i % 2 === 0 ? 1.2 : -1.2,
+      minX: mx - 60,
+      maxX: mx + 60,
+      alive: true,
+    });
+  }
+}
+
+function resetCatAndHazards() {
+  cat.x = 80;
+  cat.y = GROUND_Y - cat.height;
+  cat.vx = 0;
+  cat.vy = 0;
+  cat.onGround = true;
+  cat.facing = 1;
+  cat.walkAnim = 0;
+
+  cameraX = 0;
+  raindrops = [];
+  groundFires = [];
+  lightnings = [];
+  lightningTimer = 90;
+  barrageTimer = 1200;
+  barrageRemaining = 0;
+  barrageIntervalTimer = 0;
+  blackHoleActiveTimer = 0; // 죽어도 블랙홀 타이머는 초기화하지 않아요!
+  enteringCastleTimer = 0;
+  slashTimer = 0;
+  boss = { x: 700, y: GROUND_Y - 110, width: 80, height: 110, vx: 2.0, hp: 500, maxHp: 500, talked: false, alive: true };
+  bossPortal = null;
+  bossProjectiles = [];
+  playerProjectiles = [];
+  ultCharge = 0;
+  superCharge = 0;
+  playerSuperFlashTimer = 0;
+  playerHp = DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+  bossAttackTimer = 60;
+  bossEventTimer = 300;
+  bossHealTimer = 420;
+  healItem = null;
+  bossUltWarnTimer = 0;
+  bossUltFlashTimer = 0;
+  invincibleTimer = 0;
+  flyingUmbrella = null;
+  generateRandomPuddles(STAGE_CONFIGS[currentStage]);
+  generateTrees(STAGE_CONFIGS[currentStage]);
+  generateClouds(STAGE_CONFIGS[currentStage]);
+  generateUmbrellaItem(STAGE_CONFIGS[currentStage]);
+  generateCorridorMonsters({ isCorridor: inCastleCorridor });
+}
+
+function triggerRestart(reason) {
+  alertMessage = reason;
+  alertTimer = 75;
+  resetCatAndHazards();
+}
+
+function updateHUD() {
+  hudStage.textContent = `${currentStage} / 10`;
+  hudDifficulty.textContent = `${selectedDifficulty}단계`;
+  if (inBossRoom) {
+    hudTime.textContent = '무제한';
+  } else {
+    const min = String(Math.floor(timeLeftSeconds / 60)).padStart(2, '0');
+    const sec = String(timeLeftSeconds % 60).padStart(2, '0');
+    hudTime.textContent = `${min}:${sec}`;
+  }
+}
+
+function update() {
+  if (gameState !== 'playing') return;
+
+  if (enteringCastleTimer > 0) {
+    enteringCastleTimer--;
+    if (enteringCastleTimer <= 0) {
+      // 마왕성 안 복도로 입장! (10스테이지 유지)
+      inCastleCorridor = true;
+      cat.x = 80;
+      cat.y = GROUND_Y - cat.height;
+      cameraX = 0;
+      generateCorridorMonsters({ isCorridor: true });
+      startBgm();
+    }
+    return;
+  }
+
+  const stage = STAGE_CONFIGS[currentStage];
+  const diff = DIFFICULTY_SETTINGS[selectedDifficulty];
+
+  frameCount++;
+  if (alertTimer > 0) alertTimer--;
+  if (slashTimer > 0) slashTimer--;
+  if (playerSuperFlashTimer > 0) playerSuperFlashTimer--;
+  if (invincibleTimer > 0) {
+    invincibleTimer--;
+    if (invincibleTimer === 0) {
+      // 3초가 끝나면 우산이 날아가며 사라져요!
+      flyingUmbrella = {
+        x: cat.x + cat.width / 2,
+        y: cat.y - 18,
+        vx: -2.5,
+        vy: -4.5,
+        angle: 0,
+        life: 50,
+      };
+    }
+  }
+
+  // 날아가는 우산 업데이트
+  if (flyingUmbrella) {
+    flyingUmbrella.x += flyingUmbrella.vx;
+    flyingUmbrella.y += flyingUmbrella.vy;
+    flyingUmbrella.angle -= 0.12;
+    flyingUmbrella.life--;
+    if (flyingUmbrella.life <= 0) {
+      flyingUmbrella = null;
+    }
+  }
+
+  // 구름 왼쪽으로 흐르기
+  for (const cloud of clouds) {
+    cloud.x -= cloud.speed;
+    if (cloud.x < -120) {
+      cloud.x = stage.worldWidth + 100;
+    }
+  }
+
+  // 1초마다 남은 시간 줄이기 (마왕의 방에서는 제한시간 없음!)
+  if (!inBossRoom && frameCount % 60 === 0) {
+    timeLeftSeconds--;
+    updateHUD();
+    if (timeLeftSeconds <= 0) {
+      gameState = 'timeout';
+      stopBgm();
+      screenTimeout.classList.remove('hidden');
+      return;
+    }
+  }
+
+  // 1. 고양이 좌우 이동 (7, 8스테이지 우주에서는 조금 더 천천히 움직여요)
+  const moveSpeed = stage.isSpace ? cat.speed * 0.8 : cat.speed;
+  if (keys.left) {
+    cat.vx = -moveSpeed;
+    cat.facing = -1;
+  } else if (keys.right) {
+    cat.vx = moveSpeed;
+    cat.facing = 1;
+  } else {
+    cat.vx = 0;
+  }
+
+  // 점프 (마왕성 복도에서는 점프를 못해요! 우주에서는 점프력을 낮춰서 적당히 떠요)
+  if (keys.jump && cat.onGround && !inCastleCorridor) {
+    cat.vy = stage.isSpace ? JUMP_FORCE * 0.68 : JUMP_FORCE;
+    cat.onGround = false;
+    playJumpSound();
+  }
+
+  // 중력 적용 (우주에서는 둥실둥실 천천히 떠서 내려와요!)
+  const fallGravity = stage.isSpace ? GRAVITY * 0.4 : GRAVITY * 0.65;
+  const riseGravity = stage.isSpace ? GRAVITY * 0.55 : GRAVITY;
+  const maxFall = stage.isSpace ? 4.0 : 6.5;
+  cat.vy += cat.vy > 0 ? fallGravity : riseGravity;
+  if (cat.vy > maxFall) cat.vy = maxFall;
+  cat.x += cat.vx;
+  cat.y += cat.vy;
+
+  // 걷기 애니메이션
+  if (cat.vx !== 0 && cat.onGround) {
+    cat.walkAnim += 0.25;
+  } else {
+    cat.walkAnim = 0;
+  }
+
+  // 바닥 충돌 처리
+  if (cat.y + cat.height >= GROUND_Y) {
+    cat.y = GROUND_Y - cat.height;
+    cat.vy = 0;
+    cat.onGround = true;
+  }
+
+  // 화면 밖으로 나가지 않게 막기
+  const activeWorldWidth = inBossRoom ? VIEW_WIDTH : inCastleCorridor ? 2800 : stage.worldWidth;
+  if (cat.x < 10) cat.x = 10;
+  if (cat.x + cat.width > activeWorldWidth - 20) {
+    cat.x = activeWorldWidth - 20 - cat.width;
+  }
+
+  // 마왕의 방 피난 벽에 몸이 관통되지 않게 막기
+  if (inBossRoom && isColliding(cat, bossWall, 0)) {
+    if (cat.x + cat.width / 2 < bossWall.x + bossWall.width / 2) {
+      cat.x = bossWall.x - cat.width;
+    } else {
+      cat.x = bossWall.x + bossWall.width;
+    }
+  }
+
+  // 카메라가 고양이를 따라 오른쪽으로 이동
+  const targetCamX = cat.x - VIEW_WIDTH * 0.35;
+  cameraX = Math.max(0, Math.min(targetCamX, activeWorldWidth - VIEW_WIDTH));
+
+  // 진행도 막대 업데이트
+  const houseX = stage.worldWidth - 150;
+  const progress = Math.max(0, Math.min(100, (cat.x / houseX) * 100));
+  progressFill.style.width = `${progress}%`;
+
+  // 2. 빗방울 / 불덩어리 / 우주 운석 생성 (랜덤 위치, 장애물 없는 스테이지는 건너뜀)
+  const spawnInterval = Math.max(6, Math.round(stage.baseRainInterval / diff.rainRateMul));
+  if (!stage.noHazards && frameCount % spawnInterval === 0) {
+    if (stage.isSpace) {
+      // 7스테이지(우주): 평소에 작은 소행성이 떨어져요 (크레이터 안 생김)
+      raindrops.push({
+        x: cameraX + Math.random() * (VIEW_WIDTH + 120) - 60,
+        y: -20,
+        width: 10,
+        height: 10,
+        speed: stage.baseRainSpeed * diff.rainSpeedMul + Math.random() * 1.2,
+        isBig: false,
+      });
+    } else {
+      raindrops.push({
+        x: cameraX + Math.random() * (VIEW_WIDTH + 120) - 60,
+        y: -20,
+        width: 6,
+        height: 18,
+        speed: stage.baseRainSpeed * diff.rainSpeedMul + Math.random() * 1.5,
+        isBig: false,
+      });
+    }
+  }
+
+  // 6, 7스테이지: 기본보다 덜 자주 큰 운석이 떨어져요!
+  if (stage.hasBigMeteors && frameCount % (stage.isSpace ? 130 : 110) === 0) {
+    raindrops.push({
+      x: cameraX + Math.random() * (VIEW_WIDTH + 80) - 40,
+      y: -36,
+      width: 28,
+      height: 28,
+      speed: stage.baseRainSpeed * diff.rainSpeedMul * 0.85,
+      isBig: true,
+    });
+  }
+
+  // 나무 타는 애니메이션 업데이트
+  for (const tree of trees) {
+    if (tree.state === 'burning') {
+      tree.burnTimer--;
+      if (tree.burnTimer <= 0) {
+        tree.state = 'gone';
+      }
+    }
+  }
+
+  // 고양이가 살아있는 나무 밑에 있는지 확인
+  const catCenterX = cat.x + cat.width / 2;
+  const shelteredByTree = trees.some(
+    (t) => t.state === 'alive' && Math.abs(catCenterX - t.x) < t.canopyWidth / 2 - 4
+  );
+
+  // 빗방울 이동 및 충돌 확인
+  for (let i = raindrops.length - 1; i >= 0; i--) {
+    const drop = raindrops[i];
+    drop.y += drop.speed;
+
+    // 나무 위쪽 나뭇잎에 빗방울이 닿으면 막아줘요
+    const hitTreeCanopy = trees.some(
+      (t) =>
+        t.state === 'alive' &&
+        Math.abs(drop.x - t.x) < t.canopyWidth / 2 &&
+        drop.y >= GROUND_Y - t.trunkHeight - 40 &&
+        drop.y <= GROUND_Y - t.trunkHeight + 20
+    );
+    if (hitTreeCanopy) {
+      raindrops.splice(i, 1);
+      continue;
+    }
+
+    if (!shelteredByTree && !godMode && invincibleTimer === 0 && isColliding(cat, drop, 6)) {
+      playSplashSound();
+      if (inBossRoom) {
+        playerHp--;
+        raindrops.splice(i, 1);
+        if (playerHp <= 0) {
+          triggerRestart('☄️ 마왕의 방에서 체력이 다했어요! 처음부터 다시!');
+          return;
+        }
+        continue;
+      }
+      triggerRestart(
+        stage.isSpace
+          ? '☄️ 우주 운석에 맞았어요! 처음부터 다시!'
+          : stage.isHell
+            ? '🔥 불덩어리에 맞았어요! 처음부터 다시!'
+            : '앗! 빗방울에 닿았어요! 처음부터 다시!'
+      );
+      return;
+    }
+
+    if (drop.y > GROUND_Y) {
+      if (drop.isBig) {
+        // 큰 운석이 떨어지면 그 자리에 3초(180프레임) 동안 불(우주에서는 크레이터)이 남아요!
+        groundFires.push({
+          x: drop.x - 2,
+          width: 32,
+          timer: 180,
+          isCrater: stage.isSpace,
+        });
+      }
+      raindrops.splice(i, 1);
+    }
+  }
+
+  // 바닥 불길 / 크레이터 업데이트 및 충돌 확인
+  for (let i = groundFires.length - 1; i >= 0; i--) {
+    const fire = groundFires[i];
+    fire.timer--;
+    const fireBox = {
+      x: fire.x + 4,
+      y: GROUND_Y - 22,
+      width: fire.width - 8,
+      height: 22,
+    };
+    if (!godMode && invincibleTimer === 0 && isColliding(cat, fireBox, 4)) {
+      playSplashSound();
+      if (inBossRoom) {
+        playerHp--;
+        groundFires.splice(i, 1);
+        if (playerHp <= 0) {
+          triggerRestart('🕳️ 크레이터에 빠져 체력이 다했어요! 처음부터 다시!');
+          return;
+        }
+        continue;
+      }
+      triggerRestart(
+        fire.isCrater
+          ? '🕳️ 운석 크레이터에 빠졌어요! 처음부터 다시!'
+          : '🔥 운석 불길에 닿았어요! 처음부터 다시!'
+      );
+      return;
+    }
+    if (fire.timer <= 0) {
+      groundFires.splice(i, 1);
+    }
+  }
+
+  // 우산 / 철 갑옷 / 목성 아이템 먹기 확인
+  if (umbrellaItem && !umbrellaItem.collected && isColliding(cat, umbrellaItem, 2)) {
+    umbrellaItem.collected = true;
+    invincibleTimer = 300; // 5초 동안 무적! (60프레임 * 5초)
+    playStarSound();
+    alertMessage = stage.isSpace
+      ? '🪐 목성 고리! 5초 동안 무적이에요!'
+      : stage.isHell
+        ? '🛡️ 철 고양이 갑옷! 5초 동안 무적이에요!'
+        : '☂️ 우산 획득! 5초 동안 무적이에요!';
+    alertTimer = 90;
+  }
+
+  // 3. 물웅덩이 / 용암 웅덩이 / 우주괴물 충돌 확인
+  for (const puddle of puddles) {
+    const puddleBox = {
+      x: puddle.x + 8,
+      y: GROUND_Y - 6,
+      width: puddle.width - 16,
+      height: 10,
+    };
+    if (!godMode && invincibleTimer === 0 && isColliding(cat, puddleBox, 4)) {
+      playSplashSound();
+      triggerRestart(
+        stage.isSpace
+          ? '👾 우주괴물에게 잡혔어요! 처음부터 다시!'
+          : stage.isHell
+            ? '🌋 용암 웅덩이에 빠졌어요! 처음부터 다시!'
+            : '앗! 물웅덩이에 빠졌어요! 처음부터 다시!'
+      );
+      return;
+    }
+  }
+
+  // 4. 3~5스테이지 번개 처리
+  if (stage.hasLightning) {
+    // 5스테이지: 10초(600프레임)마다 플레이어에게 10개 연속 번개!
+    if (stage.hasLightningBarrage) {
+      if (barrageRemaining > 0) {
+        barrageIntervalTimer--;
+        if (barrageIntervalTimer <= 0) {
+          lightnings.push({
+            x: Math.max(80, Math.min(stage.worldWidth - 180, cat.x + cat.width / 2 - 22)),
+            width: 44,
+            warnTimer: 45, // 피할 수 있도록 0.75초 예고 후 떨어져요
+            strikeTimer: 14,
+          });
+          barrageRemaining--;
+          barrageIntervalTimer = 18; // 0.3초 간격으로 연속 10개
+        }
+      } else {
+        barrageTimer--;
+        if (barrageTimer <= 0) {
+          barrageRemaining = 5;
+          barrageIntervalTimer = 0;
+  blackHoleActiveTimer = 0; // 죽어도 블랙홀 타이머는 초기화하지 않아요!
+  enteringCastleTimer = 0;
+  slashTimer = 0;
+  boss = { x: 700, y: GROUND_Y - 110, width: 80, height: 110, vx: 2.0, hp: 500, maxHp: 500, talked: false, alive: true };
+  bossPortal = null;
+  bossProjectiles = [];
+  playerProjectiles = [];
+  ultCharge = 0;
+  superCharge = 0;
+  playerSuperFlashTimer = 0;
+  playerHp = DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+  bossAttackTimer = 60;
+  bossEventTimer = 300;
+  bossHealTimer = 420;
+  healItem = null;
+  bossUltWarnTimer = 0;
+  bossUltFlashTimer = 0;
+          barrageTimer = 1200; // 다음 20초 타이머
+          alertMessage = stage.isSpace
+            ? '☄️ 연속 거대 운석 5개 시작! 계속 움직여서 피하세요!'
+            : '⚡ 연속 번개 5개 시작! 계속 움직여서 피하세요!';
+          alertTimer = 90;
+        }
+      }
+    }
+
+    lightningTimer--;
+    if (lightningTimer <= 0) {
+      // 고양이 근처 또는 앞쪽에 번개 예고
+      const strikeX = Math.max(
+        120,
+        Math.min(stage.worldWidth - 220, cat.x + (Math.random() * 340 - 80))
+      );
+      lightnings.push({
+        x: strikeX,
+        width: 44,
+        warnTimer: 55, // 번개 치기 전 반짝이는 경고 시간
+        strikeTimer: 16, // 실제 번개가 치는 시간
+      });
+      lightningTimer = Math.max(55, Math.round(130 / diff.lightningMul));
+    }
+
+    for (let i = lightnings.length - 1; i >= 0; i--) {
+      const bolt = lightnings[i];
+      if (bolt.warnTimer > 0) {
+        bolt.warnTimer--;
+        if (bolt.warnTimer === 0) {
+          playLightningSound();
+        }
+      } else if (bolt.strikeTimer > 0) {
+        bolt.strikeTimer--;
+        const boltBox = {
+          x: bolt.x,
+          y: 0,
+          width: bolt.width,
+          height: GROUND_Y,
+        };
+
+        // 번개가 나무(또는 지옥 바위)에 닿으면 사라져요!
+        for (const tree of trees) {
+          if (
+            tree.state === 'alive' &&
+            bolt.x + bolt.width > tree.x - tree.canopyWidth / 2 &&
+            bolt.x < tree.x + tree.canopyWidth / 2
+          ) {
+            tree.state = 'burning';
+            tree.burnTimer = 45;
+            playBurnSound();
+          }
+        }
+
+        if (!godMode && invincibleTimer === 0 && isColliding(cat, boltBox, 8)) {
+          triggerRestart(
+            stage.isSpace
+              ? '☄️ 거대 운석에 맞았어요! 처음부터 다시!'
+              : '⚡ 번개에 맞았어요! 처음부터 다시!'
+          );
+          return;
+        }
+      } else {
+        lightnings.splice(i, 1);
+      }
+    }
+  }
+
+  // 8스테이지: 2분(7200프레임)마다 스폰 지점 위에 블랙홀 등장!
+  if (stage.hasBlackHole) {
+    if (blackHoleActiveTimer > 0) {
+      blackHoleActiveTimer--;
+      // 플레이어를 스폰 지점(x=80) 쪽으로 강하게 빨아들여요!
+      if (cat.x > 80) {
+        cat.x = Math.max(80, cat.x - 6.5);
+      }
+    } else {
+      blackHoleTimer--;
+      if (blackHoleTimer <= 0) {
+        blackHoleActiveTimer = 300; // 5초 동안 빨아들임
+        blackHoleTimer = stage.blackHoleInterval || 7200; // 다음 블랙홀 타이머
+        playBlackHoleSound();
+        alertMessage = '🕳️ 블랙홀 등장! 스폰 지점으로 빨려 들어가요!';
+        alertTimer = 100;
+      }
+    }
+  }
+
+  // 10스테이지 마왕성 복도 몬스터 10마리 업데이트 (플레이어를 쫓아와요!) & 밟아 처치!
+  if (inCastleCorridor) {
+    for (const m of corridorMonsters) {
+      if (!m.alive) continue;
+      if (Math.abs(cat.x - m.x) < 520) {
+        m.x += cat.x > m.x ? 1.4 : -1.4;
+      } else {
+        m.x += m.vx;
+        if (m.x < m.minX || m.x > m.maxX) m.vx *= -1;
+      }
+
+      if (isColliding(cat, m, 2)) {
+        // 위에서 점프해서 누르면 몬스터가 죽어요!
+        if (cat.vy > 0 && cat.y + cat.height <= m.y + 20) {
+          m.alive = false;
+          cat.vy = -10; // 밟고 살짝 튕겨 오름!
+          playJumpSound();
+        } else if (!godMode && invincibleTimer === 0) {
+          playSplashSound();
+          triggerRestart('👾 몬스터에게 부딪혔어요! 처음부터 다시!');
+          return;
+        }
+      }
+    }
+  }
+
+  // 마법 고양이 원거리 공격(J) / 궁극기(K) 업데이트
+  for (let i = playerProjectiles.length - 1; i >= 0; i--) {
+    const p = playerProjectiles[i];
+    // 마왕의 방에서는 마왕에게 자동으로 유도되어 날아가요!
+    if (inBossRoom && boss.alive) {
+      const tx = boss.x + boss.width / 2 - (p.x + p.width / 2);
+      const ty = boss.y + boss.height / 2 - (p.y + p.height / 2);
+      const dist = Math.hypot(tx, ty) || 1;
+      const spd = p.isUlt ? 10.5 : 8.5;
+      p.x += (tx / dist) * spd;
+      p.y += (ty / dist) * spd;
+    } else {
+      p.x += p.vx;
+    }
+    let hit = false;
+
+    // 마왕의 방 피난 벽에 부딪히면 일반/궁극기 모두 관통하지 못해요!
+    if (inBossRoom && isColliding(p, bossWall, 0)) {
+      playerProjectiles.splice(i, 1);
+      continue;
+    }
+
+    if (inCastleCorridor) {
+      for (const m of corridorMonsters) {
+        if (m.alive && isColliding(p, m, 0)) {
+          m.alive = false;
+          hit = true;
+          if (!p.isUlt && ultCharge < 10) ultCharge++;
+      if (p.isUlt && superCharge < 5) superCharge++;
+          if (!p.isUlt) break; // 궁극기는 관통!
+        }
+      }
+    }
+
+    if (inBossRoom && boss.alive && isColliding(p, boss, 0)) {
+      hit = true;
+      const baseDmg = p.isUlt ? 20 : 1;
+      const dmg = Math.max(1, Math.round(baseDmg * diff.playerDmgMul));
+      boss.hp = Math.max(0, boss.hp - dmg);
+      if (!p.isUlt && ultCharge < 10) ultCharge++;
+      if (p.isUlt && superCharge < 5) superCharge++;
+      if (boss.hp <= 0) {
+        boss.alive = false;
+        playClearSound();
+        bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+        alertMessage = '🌀 마왕을 물리쳤어요! 포탈로 들어가세요!';
+        alertTimer = 120;
+      }
+    }
+
+    if (hit) {
+      playerProjectiles.splice(i, 1);
+      continue;
+    }
+    if (p.x < cameraX - 50 || p.x > cameraX + VIEW_WIDTH + 50) {
+      playerProjectiles.splice(i, 1);
+    }
+  }
+
+  // 마왕의 방: 가끔씩 회복 아이템(💖 +15 HP) 등장!
+  if (inBossRoom && boss.alive) {
+    if (!healItem) {
+      bossHealTimer--;
+      if (bossHealTimer <= 0) {
+        bossHealTimer = 480;
+        healItem = {
+          x: 90 + Math.random() * 520,
+          y: GROUND_Y - 40,
+          width: 28,
+          height: 28,
+        };
+      }
+    } else if (isColliding(cat, healItem, 0)) {
+      const maxHp = DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+      playerHp = Math.min(maxHp, playerHp + 15);
+      healItem = null;
+      playStarSound();
+      alertMessage = '💖 회복 아이템! 체력이 15 회복되었어요!';
+      alertTimer = 80;
+    }
+  }
+
+  // 마왕의 방: 마왕 움직임, 마법 공격, 블랙홀, 운석/소행성 떼!
+  if (inBossRoom && boss.alive) {
+    if (!boss.talked && cat.x > 360) {
+      boss.talked = true;
+      alertMessage = '😈 마왕: 크하하! 나와 한판 싸우자! (J: 공격 / K: 궁극기)';
+      alertTimer = 150;
+    }
+
+    // 마왕 좌우 이동 (체력 100 이하면 보라색으로 변해 하늘을 날아다녀요!)
+    boss.x += boss.vx;
+    if (boss.x < 460 || boss.x > 820) boss.vx *= -1;
+    if (boss.hp <= 100) {
+      boss.y = GROUND_Y - 190 + Math.sin(frameCount * 0.05) * 65;
+    } else {
+      boss.y = GROUND_Y - 110;
+    }
+
+    // 마왕 마법 공격
+    bossAttackTimer--;
+    if (bossAttackTimer <= 0) {
+      bossAttackTimer = 65;
+      const dx = cat.x + cat.width / 2 - (boss.x + boss.width / 2);
+      const dy = cat.y + cat.height / 2 - (boss.y + boss.height / 2);
+      const dist = Math.hypot(dx, dy) || 1;
+      bossProjectiles.push({
+        x: boss.x + boss.width / 2,
+        y: boss.y + boss.height / 2,
+        vx: (dx / dist) * 5.2,
+        vy: (dy / dist) * 5.2,
+        width: 18,
+        height: 18,
+      });
+    }
+
+    // 가끔씩 블랙홀, 운석/소행성 떼, 또는 맵 전체 공격(데미지 10) 소환!
+    if (bossUltWarnTimer > 0) {
+      bossUltWarnTimer--;
+      if (bossUltWarnTimer === 0) {
+        bossUltFlashTimer = 25;
+        playLightningSound();
+        // 벽 뒤(왼쪽)에 있지 않으면 데미지 10 (체력 100 이하면 15) * 난이도 배율!
+        if (!godMode && cat.x + cat.width > bossWall.x + bossWall.width) {
+          const baseUltDmg = boss.hp <= 100 ? 15 : 10;
+          playerHp -= Math.max(1, Math.round(baseUltDmg * diff.bossDmgMul));
+          if (playerHp <= 0) {
+            triggerRestart('💥 마왕의 전체 공격에 쓰러졌어요! 벽 뒤로 숨으세요!');
+            return;
+          }
+        }
+      }
+    }
+    if (bossUltFlashTimer > 0) bossUltFlashTimer--;
+
+    bossEventTimer--;
+    if (bossEventTimer <= 0) {
+      bossEventTimer = 320;
+      const roll = Math.random();
+      if (roll < 0.34) {
+        blackHoleActiveTimer = 180; // 3초 블랙홀
+        playBlackHoleSound();
+        alertMessage = '🕳️ 마왕이 블랙홀을 소환했어요!';
+        alertTimer = 90;
+      } else if (roll < 0.68) {
+        // 운석/소행성 떼! (더 많이 나오게 14개!)
+        for (let k = 0; k < 14; k++) {
+          raindrops.push({
+            x: 60 + Math.random() * (VIEW_WIDTH - 120),
+            y: -20 - Math.random() * 140,
+            width: k % 2 === 0 ? 22 : 12,
+            height: k % 2 === 0 ? 22 : 12,
+            speed: 5.0 + Math.random() * 2.5,
+            isBig: k % 2 === 0,
+          });
+        }
+        alertMessage = '☄️ 거대한 운석/소행성 떼가 쏟아져요!';
+        alertTimer = 90;
+      } else if (bossUltWarnTimer === 0) {
+        // 마왕의 맵 전체 공격 예고 (메시지 대신 공격 구역이 3초 동안 붉게 변해요!)
+        bossUltWarnTimer = 180;
+      }
+    }
+  }
+
+  // 마왕 마법 구체 업데이트 및 충돌
+  for (let i = bossProjectiles.length - 1; i >= 0; i--) {
+    const p = bossProjectiles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    // 벽에 부딪히면 일반 마법 공격도 막아줘요!
+    if (isColliding(p, bossWall, 0)) {
+      bossProjectiles.splice(i, 1);
+      continue;
+    }
+    if (!godMode && isColliding(cat, p, 2)) {
+      bossProjectiles.splice(i, 1);
+      const baseBossDmg = boss.hp <= 100 ? 5 : 1;
+      playerHp -= Math.max(1, Math.round(baseBossDmg * diff.bossDmgMul)); // 난이도별 마왕 데미지!
+      playSplashSound();
+      if (playerHp <= 0) {
+        triggerRestart('😈 마왕의 마법에 10대 맞았어요! 처음부터 다시!');
+        return;
+      }
+      continue;
+    }
+    if (p.x < -30 || p.x > VIEW_WIDTH + 30 || p.y < -30 || p.y > VIEW_HEIGHT + 30) {
+      bossProjectiles.splice(i, 1);
+    }
+  }
+
+  // 마왕의 방 블랙홀 끌어당김
+  if (inBossRoom && blackHoleActiveTimer > 0) {
+    blackHoleActiveTimer--;
+    if (cat.x > 80) cat.x = Math.max(80, cat.x - 4.5);
+  }
+
+  // 마왕의 방: 포탈에 들어가면 클리어!
+  if (inBossRoom && bossPortal && isColliding(cat, bossPortal, 4)) {
+    stopBgm();
+    playClearSound();
+    gameState = 'victory';
+    screenVictory.classList.remove('hidden');
+    return;
+  }
+
+  // 5. 오른쪽 고양이 집(또는 마왕성 / 복도 끝) 도착 확인
+  const goalX = inBossRoom ? 99999 : inCastleCorridor ? 2800 - 150 : houseX;
+  if (cat.x + cat.width >= goalX + 20) {
+    stopBgm();
+    playClearSound();
+    if (inCastleCorridor) {
+      // 복도 끝 마왕의 방 입구로 들어가면 마왕의 방으로!
+      inCastleCorridor = false;
+      inBossRoom = true;
+      cat.x = 80;
+      cat.y = GROUND_Y - cat.height;
+      cameraX = 0;
+      updateHUD();
+      startBgm();
+    } else if (stage.isDemonCastle && !inCastleCorridor) {
+      enteringCastleTimer = 90; // 1.5초 동안 화면이 검은색으로 바뀌며 마왕성 안으로 들어가요!
+    } else if (currentStage < 10) {
+      gameState = 'clear';
+      clearTitle.textContent = `🎉 ${currentStage}스테이지 성공!`;
+      clearDesc.textContent =
+        currentStage === 3
+          ? '이제 4스테이지: 지옥 버전으로 출발할까요? 😈🔥'
+          : currentStage === 6
+            ? '이제 마지막 7스테이지: 우주 버전으로 출발할까요? 🚀🌌'
+            : `${currentStage + 1}스테이지로 넘어가 볼까요?`;
+      screenClear.classList.remove('hidden');
+    } else {
+      gameState = 'victory';
+      screenVictory.classList.remove('hidden');
+    }
+  }
+}
+
+// 충돌 판정 (여유 공간을 두어 억울하게 맞지 않게 해요)
+function isColliding(a, b, padding = 0) {
+  return (
+    a.x + padding < b.x + b.width &&
+    a.x + a.width - padding > b.x &&
+    a.y + padding < b.y + b.height &&
+    a.y + a.height - padding > b.y
+  );
+}
+
+function draw() {
+  const stage = STAGE_CONFIGS[currentStage];
+
+  // 하늘 배경
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+  skyGrad.addColorStop(0, stage.skyTop);
+  skyGrad.addColorStop(1, stage.skyBottom);
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+
+  // 우주 스테이지 반짝이는 별 + 은하 배경 (마왕성 복도/방 안에서는 안 그려요!)
+  if (stage.isSpace && !inCastleCorridor && !inBossRoom) {
+    // 은하수 (부드러운 대각선 빛)
+    ctx.save();
+    ctx.translate(VIEW_WIDTH * 0.5, VIEW_HEIGHT * 0.35);
+    ctx.rotate(-0.25);
+    const galaxyGrad = ctx.createRadialGradient(0, 0, 20, 0, 0, 320);
+    galaxyGrad.addColorStop(0, 'rgba(168, 85, 247, 0.28)');
+    galaxyGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.14)');
+    galaxyGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
+    ctx.fillStyle = galaxyGrad;
+    ctx.scale(2.2, 0.55);
+    ctx.beginPath();
+    ctx.arc(0, 0, 300, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = '#ffffff';
+    for (let s = 0; s < 45; s++) {
+      const sx = (s * 173 + frameCount * 0.2) % VIEW_WIDTH;
+      const sy = (s * 97) % (GROUND_Y - 40);
+      const sr = (s % 3) + 1;
+      ctx.fillRect(sx, sy, sr, sr);
+    }
+  }
+
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+
+  // 배경 구름 (우주 스테이지에서는 구름을 빼요!)
+  if (!stage.isSpace) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    for (const cloud of clouds) {
+      ctx.save();
+      ctx.translate(cloud.x, cloud.y);
+      ctx.scale(cloud.scale, cloud.scale);
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, 0, Math.PI * 2);
+      ctx.arc(32, -10, 42, 0, Math.PI * 2);
+      ctx.arc(68, 3, 30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // 나무 또는 지옥 바위 그리기
+  for (const tree of trees) {
+    if (tree.state === 'gone') continue;
+
+    if (stage.isHell) {
+      if (tree.state === 'burning') {
+        // 바위가 부서지는 모션! (조각들이 사방으로 튕겨 나가며 사라져요)
+        const progress = 1 - tree.burnTimer / 45;
+        const alpha = Math.max(0, 1 - progress);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const pieces = [
+          { vx: -55, vy: -45, size: 18, rot: -1.5 },
+          { vx: 50, vy: -50, size: 16, rot: 1.8 },
+          { vx: -25, vy: -75, size: 14, rot: -2.2 },
+          { vx: 28, vy: -65, size: 15, rot: 2.0 },
+          { vx: 0, vy: -35, size: 20, rot: 0.8 },
+        ];
+        for (const p of pieces) {
+          const px = tree.x + p.vx * progress;
+          const py = GROUND_Y - 50 + p.vy * progress + 90 * progress * progress;
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(p.rot * progress);
+          ctx.fillStyle = '#78716c';
+          ctx.beginPath();
+          ctx.moveTo(-p.size, 0);
+          ctx.lineTo(-p.size * 0.4, -p.size * 0.8);
+          ctx.lineTo(p.size * 0.7, -p.size * 0.5);
+          ctx.lineTo(p.size * 0.5, p.size * 0.6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+        continue;
+      }
+
+      // 지옥 버전: 불덩어리를 막아주는 큰 바위!
+      ctx.fillStyle = '#57534e';
+      ctx.beginPath();
+      ctx.moveTo(tree.x - 48, GROUND_Y);
+      ctx.lineTo(tree.x - 36, GROUND_Y - tree.trunkHeight - 20);
+      ctx.lineTo(tree.x, GROUND_Y - tree.trunkHeight - 38);
+      ctx.lineTo(tree.x + 38, GROUND_Y - tree.trunkHeight - 18);
+      ctx.lineTo(tree.x + 48, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#78716c';
+      ctx.beginPath();
+      ctx.moveTo(tree.x - 24, GROUND_Y - 10);
+      ctx.lineTo(tree.x - 16, GROUND_Y - tree.trunkHeight - 12);
+      ctx.lineTo(tree.x + 12, GROUND_Y - tree.trunkHeight - 24);
+      ctx.lineTo(tree.x + 22, GROUND_Y - 10);
+      ctx.closePath();
+      ctx.fill();
+      continue;
+    }
+
+    // 나무 기둥
+    ctx.fillStyle = tree.state === 'burning' ? '#7c2d12' : '#78350f';
+    ctx.fillRect(tree.x - 10, GROUND_Y - tree.trunkHeight, 20, tree.trunkHeight);
+
+    // 나뭇잎 (동그라미마다 따로 그려서 깨지지 않게 해요)
+    ctx.fillStyle = tree.state === 'burning' ? '#ea580c' : '#15803d';
+    const leaves = [
+      { dx: 0, dy: -10, r: 36 },
+      { dx: -24, dy: 6, r: 26 },
+      { dx: 24, dy: 6, r: 26 },
+    ];
+    for (const leaf of leaves) {
+      ctx.beginPath();
+      ctx.arc(tree.x + leaf.dx, GROUND_Y - tree.trunkHeight + leaf.dy, leaf.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 불타는 효과
+    if (tree.state === 'burning') {
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🔥', tree.x, GROUND_Y - tree.trunkHeight + Math.sin(frameCount * 0.5) * 6);
+    }
+  }
+
+  // 바닥 (잔디 + 흙 / 지옥 버전 / 우주 버전)
+  ctx.fillStyle = stage.isSpace ? '#312e81' : stage.isHell ? '#450a0a' : '#3f6212';
+  ctx.fillRect(0, GROUND_Y, stage.worldWidth, 16);
+  ctx.fillStyle = stage.isSpace ? '#0f172a' : stage.isHell ? '#1c1917' : '#451a03';
+  ctx.fillRect(0, GROUND_Y + 16, stage.worldWidth, VIEW_HEIGHT - GROUND_Y);
+
+  // 물웅덩이 / 용암 웅덩이 / 우주괴물 그리기
+  for (const puddle of puddles) {
+    if (stage.isSpace) {
+      // 7스테이지: 우주괴물!
+      const mx = puddle.x + puddle.width / 2;
+      const my = GROUND_Y;
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.ellipse(mx, my - 4, puddle.width / 2, 16, 0, Math.PI, 0, false);
+      ctx.fill();
+      // 우주괴물 눈 3개
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(mx - 14, my - 10, 5, 0, Math.PI * 2);
+      ctx.arc(mx, my - 13, 5, 0, Math.PI * 2);
+      ctx.arc(mx + 14, my - 10, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(mx - 14, my - 10, 2, 0, Math.PI * 2);
+      ctx.arc(mx, my - 13, 2, 0, Math.PI * 2);
+      ctx.arc(mx + 14, my - 10, 2, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+
+    ctx.fillStyle = stage.isHell ? '#ef4444' : '#38bdf8';
+    ctx.beginPath();
+    ctx.ellipse(
+      puddle.x + puddle.width / 2,
+      GROUND_Y + 4,
+      puddle.width / 2,
+      9,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+
+    ctx.fillStyle = stage.isHell ? '#fde047' : 'rgba(255, 255, 255, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(
+      puddle.x + puddle.width / 2 - puddle.width * 0.15,
+      GROUND_Y + 2,
+      puddle.width * 0.2,
+      3,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  // 마왕성 복도 내부 배경 (돌벽, 기둥, 횃불, 붉은 카펫!)
+  if (inCastleCorridor) {
+    ctx.fillStyle = '#1c1917';
+    ctx.fillRect(0, 0, 2800, GROUND_Y);
+
+    for (let px = 80; px < 2800; px += 220) {
+      // 돌기둥
+      ctx.fillStyle = '#292524';
+      ctx.fillRect(px, 40, 44, GROUND_Y - 40);
+      // 벽 횃불
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(px + 100, 180, 8, 28);
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.arc(px + 104, 174 + Math.sin(frameCount * 0.3 + px) * 2, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(px + 104, 176, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 붉은 카펫 바닥
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(0, GROUND_Y, 2800, 16);
+    ctx.fillStyle = '#090209';
+    ctx.fillRect(0, GROUND_Y + 16, 2800, VIEW_HEIGHT - GROUND_Y);
+  }
+
+  // 마왕의 방 내부 배경 + 마왕 + 포탈
+  if (inBossRoom) {
+    ctx.fillStyle = '#180518';
+    ctx.fillRect(0, 0, VIEW_WIDTH, GROUND_Y);
+    ctx.fillStyle = '#4c0519';
+    ctx.fillRect(0, GROUND_Y, VIEW_WIDTH, 16);
+    ctx.fillStyle = '#090209';
+    ctx.fillRect(0, GROUND_Y + 16, VIEW_WIDTH, VIEW_HEIGHT - GROUND_Y);
+
+    // 전체 공격과 일반 공격을 막아주는 단단한 벽 그리기
+    ctx.fillStyle = '#57534e';
+    ctx.fillRect(bossWall.x, bossWall.y, bossWall.width, bossWall.height);
+    ctx.strokeStyle = '#a8a29e';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bossWall.x, bossWall.y, bossWall.width, bossWall.height);
+
+    // 마왕 전체 공격 경고 (공격 구역 색이 3초 동안 붉게 반짝여요!)
+    if (bossUltWarnTimer > 0) {
+      const warnAlpha = 0.18 + Math.abs(Math.sin(frameCount * 0.18)) * 0.22;
+      ctx.fillStyle = `rgba(239, 68, 68, ${warnAlpha})`;
+      ctx.fillRect(bossWall.x + bossWall.width, 0, VIEW_WIDTH, GROUND_Y);
+    }
+
+    // 마왕 전체 공격 번쩍임 효과
+    if (bossUltFlashTimer > 0) {
+      ctx.fillStyle = `rgba(239, 68, 68, ${bossUltFlashTimer / 35})`;
+      ctx.fillRect(bossWall.x + bossWall.width, 0, VIEW_WIDTH, GROUND_Y);
+    }
+
+    if (boss.alive) {
+      drawDemonKing(boss);
+    }
+    // 회복 아이템 그리기
+    if (healItem) {
+      const bobY = Math.sin(frameCount * 0.12) * 5;
+      ctx.save();
+      ctx.font = 'bold 26px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('💖', healItem.x + 14, healItem.y + 14 + bobY);
+      ctx.restore();
+    }
+    // 마왕의 마법 구체 그리기
+    for (const p of bossProjectiles) {
+      ctx.fillStyle = '#c084fc';
+      ctx.beginPath();
+      ctx.arc(p.x + 9, p.y + 9, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(p.x + 9, p.y + 9, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // 마왕의 방 블랙홀 그리기
+    if (blackHoleActiveTimer > 0) {
+      ctx.save();
+      ctx.translate(95, GROUND_Y - 160);
+      ctx.rotate(frameCount * 0.12);
+      ctx.fillStyle = '#000000';
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (bossPortal) {
+      // 승리 포탈!
+      ctx.save();
+      ctx.translate(bossPortal.x + 30, bossPortal.y + 55);
+      ctx.rotate(frameCount * 0.08);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.shadowColor = '#7dd3fc';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26, 48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 오른쪽 끝 고양이 집 또는 마왕성 또는 마왕의 방 입구 그리기
+  if (inBossRoom) {
+    // 마왕의 방에서는 집을 그리지 않아요
+  } else if (inCastleCorridor) {
+    // 복도 끝 마왕의 방 입구!
+    const dx = 2800 - 150;
+    ctx.fillStyle = '#450a0a';
+    ctx.beginPath();
+    ctx.roundRect(dx, GROUND_Y - 120, 80, 120, [40, 40, 0, 0]);
+    ctx.fill();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('마왕의 방 😈', dx + 40, GROUND_Y - 132);
+  } else if (stage.isDemonCastle) {
+    drawDemonCastle(stage.worldWidth - 220, GROUND_Y);
+  } else {
+    drawCatHouse(stage.worldWidth - 150, GROUND_Y);
+  }
+
+  // 번개 그리기 (3스테이지)
+  for (const bolt of lightnings) {
+    if (bolt.warnTimer > 0) {
+      // 번개 / 거대 운석 치기 전 경고 표시
+      const alpha = (Math.sin(frameCount * 0.4) + 1) * 0.2 + 0.15;
+      ctx.fillStyle = stage.isSpace
+        ? `rgba(168, 85, 247, ${alpha})` // 우주 거대 운석 경고: 보라색!
+        : `rgba(250, 204, 21, ${alpha})`;
+      ctx.fillRect(bolt.x, 0, bolt.width, GROUND_Y);
+
+      ctx.fillStyle = stage.isSpace ? '#d8b4fe' : '#fde047';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(stage.isSpace ? '☄️' : '⚡', bolt.x + bolt.width / 2, 40);
+    } else if (bolt.strikeTimer > 0) {
+      const cx = bolt.x + bolt.width / 2;
+      if (stage.isSpace) {
+        // 7스테이지: 번개 대신 거대한 운석이 떨어져요!
+        const progress = 1 - bolt.strikeTimer / 14;
+        const my = progress * (GROUND_Y - 24);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(168, 85, 247, 0.55)';
+        ctx.lineWidth = 22;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx, Math.max(0, my - 120));
+        ctx.lineTo(cx, my);
+        ctx.stroke();
+
+        ctx.fillStyle = '#64748b';
+        ctx.beginPath();
+        ctx.arc(cx, my, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(cx - 6, my - 6, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        // 실제 번개! (지옥: 빨간색, 지구: 노란색)
+        ctx.save();
+        ctx.strokeStyle = stage.isHell ? '#ef4444' : '#fde047';
+        ctx.shadowColor = stage.isHell ? '#f87171' : '#fef08a';
+        ctx.shadowBlur = 16;
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx, 0);
+        ctx.lineTo(cx - 14, GROUND_Y * 0.25);
+        ctx.lineTo(cx + 14, GROUND_Y * 0.45);
+        ctx.lineTo(cx - 16, GROUND_Y * 0.72);
+        ctx.lineTo(cx + 8, GROUND_Y);
+        ctx.stroke();
+
+        ctx.strokeStyle = stage.isHell ? '#fecaca' : '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  // 빗방울 또는 불덩어리(큰 운석) 또는 회색 우주 운석/소행성 그리기
+  for (const drop of raindrops) {
+    if (stage.isSpace) {
+      if (drop.isBig) {
+        // 큰 회색 운석!
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(drop.x + 14, drop.y + 14, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#64748b';
+        ctx.beginPath();
+        ctx.arc(drop.x + 9, drop.y + 10, 3.5, 0, Math.PI * 2);
+        ctx.arc(drop.x + 18, drop.y + 17, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // 작은 소행성!
+        ctx.fillStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(drop.x + 5, drop.y + 5, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (stage.isHell) {
+      if (drop.isBig) {
+        // 큰 운석!
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(drop.x + 14, drop.y + 14, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.arc(drop.x + 14, drop.y + 16, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(drop.x + 14, drop.y + 18, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // 기본 불덩어리
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.arc(drop.x + 3, drop.y + 10, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(drop.x + 3, drop.y + 12, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = '#7dd3fc';
+      ctx.beginPath();
+      ctx.roundRect(drop.x, drop.y, drop.width, drop.height, 3);
+      ctx.fill();
+    }
+  }
+
+  // 큰 운석이 남긴 바닥 불길 또는 크레이터 그리기 (3초 지속)
+  for (const fire of groundFires) {
+    if (fire.isCrater) {
+      // 7스테이지: 바닥 크레이터!
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.ellipse(fire.x + fire.width / 2, GROUND_Y + 3, fire.width / 2 + 4, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(fire.x + fire.width / 2, GROUND_Y + 3, fire.width / 2 - 2, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+
+    const flicker = Math.sin(frameCount * 0.5 + fire.x) * 4;
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.moveTo(fire.x, GROUND_Y);
+    ctx.lineTo(fire.x + fire.width * 0.25, GROUND_Y - 24 - flicker);
+    ctx.lineTo(fire.x + fire.width * 0.5, GROUND_Y - 12);
+    ctx.lineTo(fire.x + fire.width * 0.75, GROUND_Y - 28 + flicker);
+    ctx.lineTo(fire.x + fire.width, GROUND_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(fire.x + 6, GROUND_Y);
+    ctx.lineTo(fire.x + fire.width * 0.5, GROUND_Y - 16 - flicker * 0.5);
+    ctx.lineTo(fire.x + fire.width - 6, GROUND_Y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 우산 / 철 고양이 갑옷 / 목성 아이템 그리기
+  if (umbrellaItem && !umbrellaItem.collected) {
+    const bobY = Math.sin(frameCount * 0.1) * 6;
+    if (stage.isSpace) {
+      drawJupiterItem(umbrellaItem.x + 17, umbrellaItem.y + 17 + bobY);
+    } else if (stage.isHell) {
+      drawArmorItem(umbrellaItem.x + 17, umbrellaItem.y + 17 + bobY);
+    } else {
+      drawUmbrella(umbrellaItem.x + 17, umbrellaItem.y + 17 + bobY, 1, 0);
+    }
+  }
+
+  // 날아가는 우산 / 갑옷 / 목성 그리기
+  if (flyingUmbrella) {
+    if (stage.isSpace) {
+      drawJupiterItem(flyingUmbrella.x, flyingUmbrella.y, flyingUmbrella.angle);
+    } else if (stage.isHell) {
+      drawArmorItem(flyingUmbrella.x, flyingUmbrella.y, flyingUmbrella.angle);
+    } else {
+      drawUmbrella(flyingUmbrella.x, flyingUmbrella.y, 1, flyingUmbrella.angle);
+    }
+  }
+
+  // 8스테이지 블랙홀 그리기 (현재 화면 안쪽에 등장!)
+  if (stage.hasBlackHole && blackHoleActiveTimer > 0) {
+    const bhX = cameraX + 110;
+    const bhY = GROUND_Y - 170;
+    ctx.save();
+    ctx.translate(bhX, bhY);
+    ctx.rotate(frameCount * 0.12);
+    const bhGrad = ctx.createRadialGradient(0, 0, 10, 0, 0, 52);
+    bhGrad.addColorStop(0, '#000000');
+    bhGrad.addColorStop(0.55, '#581c87');
+    bhGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+    ctx.fillStyle = bhGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#d8b4fe';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 44, 16, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 10스테이지 마왕성 복도 몬스터 그리기
+  if (inCastleCorridor) {
+    for (const m of corridorMonsters) {
+      if (!m.alive) continue;
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.roundRect(m.x, m.y, m.width, m.height, 10);
+      ctx.fill();
+      // 몬스터 눈
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(m.x + 11, m.y + 13, 4, 0, Math.PI * 2);
+      ctx.arc(m.x + 25, m.y + 13, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 고양이 그리기
+  drawCat(cat, stage.isHell, stage.isSpace);
+
+  // 마법 고양이 원거리 공격 / 궁극기 그리기
+  for (const p of playerProjectiles) {
+    ctx.save();
+    if (p.isUlt) {
+      ctx.fillStyle = '#fde047';
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.arc(p.x + 19, p.y + 19, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(p.x + 19, p.y + 19, 10, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#38bdf8';
+      ctx.shadowColor = '#7dd3fc';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(p.x + 8, p.y + 8, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  // F2 무적 모드 표시
+  if (godMode) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+    ctx.beginPath();
+    ctx.roundRect(14, 14, 150, 32, 8);
+    ctx.fill();
+    ctx.fillStyle = '#4ade80';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('🛡️ 무적 모드 (F2)', 24, 35);
+  }
+
+  // 마왕성 안으로 들어갈 때 화면이 검은색으로 바뀌는 효과
+  if (enteringCastleTimer > 0) {
+    const fadeAlpha = Math.min(1, (90 - enteringCastleTimer) / 70);
+    ctx.fillStyle = `rgba(0, 0, 0, ${fadeAlpha})`;
+    ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+  }
+
+  // 플레이어 전체 공격(H) 황금빛 번쩍임
+  if (playerSuperFlashTimer > 0) {
+    ctx.fillStyle = `rgba(250, 204, 21, ${playerSuperFlashTimer / 30})`;
+    ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+  }
+
+  // 마왕의 방 고양이 HP & 궁극기 & 전체공격 게이지 표시
+  if (inCastleCorridor || inBossRoom) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.beginPath();
+    ctx.roundRect(14, 90, 185, 32, 8);
+    ctx.fill();
+    ctx.fillStyle = ultCharge >= 10 ? '#fde047' : '#38bdf8';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      ultCharge >= 10 ? '✨ 궁극기(K) 준비 완료!' : `✨ 궁극기(K): ${ultCharge} / 10`,
+      24,
+      111
+    );
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.beginPath();
+    ctx.roundRect(14, 128, 185, 32, 8);
+    ctx.fill();
+    ctx.fillStyle = superCharge >= 5 ? '#f472b6' : '#a855f7';
+    ctx.fillText(
+      superCharge >= 5 ? '🌟 전체공격(H) 준비!' : `🌟 전체공격(H): ${superCharge} / 5`,
+      24,
+      149
+    );
+  }
+  if (inBossRoom) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.beginPath();
+    ctx.roundRect(14, 52, 150, 32, 8);
+    ctx.fill();
+    ctx.fillStyle = '#f87171';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`❤️ 고양이 HP: ${playerHp} / ${DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp}`, 24, 73);
+  }
+
+  // 알림 메시지 (물에 닿았을 때)
+  if (alertTimer > 0) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.beginPath();
+    ctx.roundRect(VIEW_WIDTH / 2 - 200, 30, 400, 46, 12);
+    ctx.fill();
+
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(alertMessage, VIEW_WIDTH / 2, 59);
+  }
+}
+
+function drawCat(c, isHell = false, isSpace = false) {
+  // 토성 고리 뒤쪽 반원 (무지개색으로 깜박이며 고양이 몸 뒤로 자연스럽게 가려져요!)
+  if (isSpace && invincibleTimer > 0 && Math.floor(frameCount / 4) % 2 === 0) {
+    const ringRainbow = `hsl(${(frameCount * 16) % 360}, 95%, 65%)`;
+    ctx.save();
+    ctx.translate(c.x + c.width / 2, c.y + c.height / 2);
+    ctx.rotate(-0.25);
+    ctx.strokeStyle = ringRainbow;
+    ctx.shadowColor = ringRainbow;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 36, 11, 0, Math.PI, Math.PI * 2, false);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(c.x + c.width / 2, c.y + c.height / 2);
+  ctx.scale(c.facing, 1);
+
+  const legOffset = Math.sin(c.walkAnim) * 5;
+  const isInvincible = invincibleTimer > 0;
+  const rainbowColor = `hsl(${(frameCount * 12) % 360}, 95%, 65%)`;
+
+  if (isInvincible) {
+    ctx.shadowColor = isSpace ? '#fde047' : isHell ? '#e2e8f0' : rainbowColor;
+    ctx.shadowBlur = 18;
+  }
+
+  const bodyColor = isSpace
+    ? isInvincible
+      ? rainbowColor // 토성 먹었을 때 우주 고양이도 무지개색!
+      : '#f8fafc' // 우주복 입은 하얀 고양이!
+    : isHell
+      ? isInvincible
+        ? '#94a3b8'
+        : '#a855f7' // 지옥 배경에서 잘 보이는 선명한 보라색 악마 고양이!
+      : isInvincible
+        ? rainbowColor
+        : '#fb923c';
+  const legColor = isSpace
+    ? isInvincible
+      ? rainbowColor
+      : '#cbd5e1'
+    : isHell
+      ? isInvincible
+        ? '#64748b'
+        : '#7e22ce'
+      : isInvincible
+        ? rainbowColor
+        : '#ea580c';
+
+  // 꼬리
+  ctx.strokeStyle = bodyColor;
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-18, 6);
+  ctx.quadraticCurveTo(-30, -8 + Math.sin(frameCount * 0.15) * 4, -24, -18);
+  ctx.stroke();
+
+  // 다리
+  ctx.fillStyle = legColor;
+  ctx.fillRect(-14 + legOffset, 12, 7, 10);
+  ctx.fillRect(6 - legOffset, 12, 7, 10);
+
+  // 몸통
+  ctx.fillStyle = bodyColor;
+  ctx.beginPath();
+  ctx.roundRect(-20, -6, 38, 22, 10);
+  ctx.fill();
+
+  // 머리
+  ctx.beginPath();
+  ctx.arc(10, -10, 14, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 귀
+  ctx.beginPath();
+  ctx.moveTo(0, -20);
+  ctx.lineTo(4, -30);
+  ctx.lineTo(10, -22);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(10, -22);
+  ctx.lineTo(18, -30);
+  ctx.lineTo(20, -18);
+  ctx.fill();
+
+  // 악마 고양이 뿔 (지옥 버전)
+  if (isHell) {
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(3, -22);
+    ctx.lineTo(6, -34);
+    ctx.lineTo(10, -23);
+    ctx.fill();
+  }
+
+  // 눈
+  ctx.fillStyle = isHell ? '#fde047' : '#0f172a';
+  ctx.beginPath();
+  ctx.arc(15, -12, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 코
+  ctx.fillStyle = '#f43f5e';
+  ctx.beginPath();
+  ctx.arc(21, -8, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 철 고양이 갑옷 입은 모습 (지옥 버전 무적 - 멋진 기사 갑옷!)
+  if (isHell && isInvincible) {
+    // 투구 위 깃털 장식
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.ellipse(6, -28, 10, 4, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 은빛 기사 투구
+    ctx.fillStyle = '#e2e8f0';
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(10, -11, 15, Math.PI * 0.9, Math.PI * 0.1, false);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 투구 바이저 (빛나는 파란 눈)
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(10, -14, 12, 5);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(14, -13, 6, 3);
+
+    // 은빛 가슴 갑옷 + 어깨 갑옷
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.roundRect(-19, -5, 36, 19, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // 황금 방패 문양
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.moveTo(0, -1);
+    ctx.lineTo(8, -1);
+    ctx.lineTo(8, 6);
+    ctx.lineTo(4, 10);
+    ctx.lineTo(0, 6);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  // 마왕성 복도와 마왕의 방: 마법 고양이(스태프 + 마법사 모자) 모습!
+  if (inCastleCorridor || inBossRoom) {
+    // 마법사 모자
+    ctx.save();
+    ctx.translate(c.x + c.width / 2 + c.facing * 10, c.y + 2);
+    ctx.fillStyle = '#312e81';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 18, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-11, 0);
+    ctx.lineTo(0, -24);
+    ctx.lineTo(11, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(-10, -4, 20, 3);
+    ctx.restore();
+
+    // 스태프 (지팡이)
+    ctx.save();
+    ctx.translate(c.x + c.width / 2 + c.facing * 16, c.y + c.height / 2 + 2);
+    ctx.scale(c.facing, 1);
+    ctx.rotate(slashTimer > 0 ? 0.65 : -0.2);
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, 12);
+    ctx.lineTo(0, -26);
+    ctx.stroke();
+    ctx.fillStyle = ultCharge >= 10 ? '#fde047' : '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(0, -30, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 우주복 투명 헬멧 (7스테이지)
+  if (isSpace && !inCastleCorridor && !inBossRoom) {
+    ctx.save();
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.fillStyle = 'rgba(125, 211, 252, 0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(c.x + c.width / 2 + c.facing * 9, c.y + c.height / 2 - 10, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 토성 고리 무적 효과 (고양이 앞쪽 반원 - 무지개색으로 깜박이게!)
+  if (isSpace && invincibleTimer > 0 && Math.floor(frameCount / 4) % 2 === 0) {
+    const ringRainbow = `hsl(${(frameCount * 16) % 360}, 95%, 65%)`;
+    ctx.save();
+    ctx.translate(c.x + c.width / 2, c.y + c.height / 2);
+    ctx.rotate(-0.25);
+    ctx.strokeStyle = ringRainbow;
+    ctx.shadowColor = ringRainbow;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 36, 11, 0, 0, Math.PI, false);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 우산을 들고 있는 모습 (지구 버전 무적 시간 동안)
+  if (!isHell && !isSpace && invincibleTimer > 0) {
+    drawUmbrella(c.x + c.width / 2, c.y - 14, 0.95, 0);
+  }
+}
+
+function drawJupiterItem(x, y, angle = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  // 행성 본체 (목성)
+  ctx.fillStyle = '#fdba74';
+  ctx.beginPath();
+  ctx.arc(0, 0, 13, 0, Math.PI * 2);
+  ctx.fill();
+  // 줄무늬
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(-11, -4, 22, 3);
+  ctx.fillRect(-10, 3, 20, 3);
+  // 고리
+  ctx.strokeStyle = '#fde047';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22, 6, -0.3, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawArmorItem(x, y, angle = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+
+  // 투구 위 파란 깃털 장식
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.ellipse(-2, -17, 8, 3.5, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 고양이 귀가 달린 은빛 투구
+  ctx.fillStyle = '#e2e8f0';
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2;
+
+  // 왼쪽 고양이 귀
+  ctx.beginPath();
+  ctx.moveTo(-12, -4);
+  ctx.lineTo(-14, -15);
+  ctx.lineTo(-4, -9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 오른쪽 고양이 귀
+  ctx.beginPath();
+  ctx.moveTo(12, -4);
+  ctx.lineTo(14, -15);
+  ctx.lineTo(4, -9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 투구 몸통
+  ctx.beginPath();
+  ctx.arc(0, 2, 14, Math.PI, 0, false);
+  ctx.lineTo(14, 12);
+  ctx.lineTo(-14, 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 빛나는 파란 눈 바이저
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-9, 2, 18, 5);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(-6, 3, 4, 3);
+  ctx.fillRect(2, 3, 4, 3);
+
+  ctx.restore();
+}
+
+function drawUmbrella(x, y, scale = 1, angle = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale);
+
+  // 우산 손잡이
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, -10);
+  ctx.lineTo(0, 14);
+  ctx.arc(-4, 14, 4, 0, Math.PI, false);
+  ctx.stroke();
+
+  // 우산 윗부분
+  ctx.fillStyle = '#ec4899';
+  ctx.beginPath();
+  ctx.arc(0, -4, 20, Math.PI, 0, false);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawDemonKing(b) {
+  const cx = b.x + b.width / 2;
+  const cy = b.y + b.height / 2;
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // 뒤에 큰 악마 날개
+  ctx.fillStyle = '#450a0a';
+  ctx.beginPath();
+  ctx.moveTo(-10, -10);
+  ctx.lineTo(-75, -55);
+  ctx.lineTo(-55, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(10, -10);
+  ctx.lineTo(75, -55);
+  ctx.lineTo(55, 10);
+  ctx.closePath();
+  ctx.fill();
+
+  // 몸통 (체력 100 이하면 보라색으로 변해요!)
+  ctx.fillStyle = b.hp <= 100 ? '#7e22ce' : '#7f1d1d';
+  ctx.beginPath();
+  ctx.roundRect(-30, -25, 60, 75, 14);
+  ctx.fill();
+
+  // 머리 & 뿔
+  ctx.beginPath();
+  ctx.arc(0, -35, 24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.moveTo(-16, -52);
+  ctx.lineTo(-26, -78);
+  ctx.lineTo(-6, -56);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(16, -52);
+  ctx.lineTo(26, -78);
+  ctx.lineTo(6, -56);
+  ctx.fill();
+
+  // 빛나는 눈
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.arc(-9, -38, 4, 0, Math.PI * 2);
+  ctx.arc(9, -38, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 마왕 체력바
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-45, -96, 90, 12);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(-43, -94, 86 * (b.hp / b.maxHp), 8);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`마왕 HP: ${b.hp}`, 0, -102);
+
+  ctx.restore();
+}
+
+function drawCatHouse(x, groundY) {
+  // 집 몸체
+  ctx.fillStyle = '#fef3c7';
+  ctx.fillRect(x, groundY - 95, 110, 95);
+
+  // 지붕
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.moveTo(x - 14, groundY - 95);
+  ctx.lineTo(x + 55, groundY - 150);
+  ctx.lineTo(x + 124, groundY - 95);
+  ctx.closePath();
+  ctx.fill();
+
+  // 문
+  ctx.fillStyle = '#92400e';
+  ctx.beginPath();
+  ctx.roundRect(x + 35, groundY - 52, 40, 52, [20, 20, 0, 0]);
+  ctx.fill();
+
+  // 집 안내판
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('고양이 집 🏠', x + 55, groundY - 160);
+}
+
+function drawDemonCastle(x, groundY) {
+  // 거대한 마왕성 몸체
+  ctx.fillStyle = '#1e1b4b';
+  ctx.fillRect(x, groundY - 170, 190, 170);
+
+  // 왼쪽/오른쪽 높은 탑
+  ctx.fillStyle = '#312e81';
+  ctx.fillRect(x - 16, groundY - 220, 44, 220);
+  ctx.fillRect(x + 162, groundY - 220, 44, 220);
+
+  // 뾰족한 지붕들
+  ctx.fillStyle = '#7f1d1d';
+  ctx.beginPath();
+  ctx.moveTo(x - 24, groundY - 220);
+  ctx.lineTo(x + 6, groundY - 275);
+  ctx.lineTo(x + 36, groundY - 220);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(x + 154, groundY - 220);
+  ctx.lineTo(x + 184, groundY - 275);
+  ctx.lineTo(x + 214, groundY - 220);
+  ctx.closePath();
+  ctx.fill();
+
+  // 가운데 큰 탑 지붕
+  ctx.beginPath();
+  ctx.moveTo(x + 45, groundY - 170);
+  ctx.lineTo(x + 95, groundY - 250);
+  ctx.lineTo(x + 145, groundY - 170);
+  ctx.closePath();
+  ctx.fill();
+
+  // 붉게 빛나는 창문들
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(x + 40, groundY - 140, 22, 28);
+  ctx.fillRect(x + 128, groundY - 140, 22, 28);
+
+  // 거대한 마왕성 대문
+  ctx.fillStyle = '#090209';
+  ctx.beginPath();
+  ctx.roundRect(x + 65, groundY - 90, 60, 90, [30, 30, 0, 0]);
+  ctx.fill();
+
+  // 마왕성 안내판
+  ctx.fillStyle = '#f87171';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('마왕성 🏰😈', x + 95, groundY - 285);
+}
+
+function gameLoop() {
+  try {
+    update();
+    draw();
+  } catch (err) {
+    console.error('게임 실행 중 오류:', err);
+  }
+  requestAnimationFrame(gameLoop);
+}
+
+// 게임 루프 시작
+gameLoop();
