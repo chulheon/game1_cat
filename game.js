@@ -22,6 +22,10 @@ const btnStart = document.getElementById('btn-start');
 const btnCloseStageSelect = document.getElementById('btn-close-stage-select');
 const btnNext = document.getElementById('btn-next');
 const btnReplay = document.getElementById('btn-replay');
+const btnHiddenBoss = document.getElementById('btn-hidden-boss');
+const btnEnding = document.getElementById('btn-ending');
+const screenEnding = document.getElementById('screen-ending');
+const btnEndingReplay = document.getElementById('btn-ending-replay');
 const btnTimeoutReplay = document.getElementById('btn-timeout-replay');
 const btnHome = document.getElementById('btn-home');
 
@@ -187,7 +191,8 @@ const STAGE_CONFIGS = {
     isSpace: true, // 우주복 입은 고양이 + 우주 배경!
   },
   11: {
-    worldWidth: 2800,
+    name: '프리즘 시티 🌈',
+    worldWidth: 1800,
     baseRainSpeed: 0,
     baseRainInterval: 99999,
     puddleCount: 0,
@@ -198,11 +203,11 @@ const STAGE_CONFIGS = {
     hasBigMeteors: false,
     hasBlackHole: false,
     noHazards: true,
-    isCorridor: true, // 마왕성 복도!
-    skyTop: '#1c1917',
-    skyBottom: '#292524',
+    isPrismCity: true, // 프리즘 시티!
+    skyTop: '#1e1b4b',
+    skyBottom: '#be185d',
     isHell: false,
-    isSpace: true,
+    isSpace: false,
   },
 };
 
@@ -217,6 +222,7 @@ let alertTimer = 0;
 let timeLeftSeconds = 300; // 5분 (300초)
 let invincibleTimer = 0; // 우산/갑옷 무적 시간 (5초 = 300프레임)
 let godMode = false; // F2 테스트용 무적 모드
+let oneShotMode = false; // F4 테스트용 데미지 10000000 모드
 
 // 키보드 입력 상태
 const keys = {
@@ -256,6 +262,73 @@ let blackHoleActiveTimer = 0;
 let enteringCastleTimer = 0; // 마왕성 안으로 들어갈 때 화면이 검은색으로 바뀌는 타이머
 let inCastleCorridor = false; // 10스테이지 마왕성 복도 안에 있는지 여부
 let inBossRoom = false; // 10스테이지 마왕의 방 안에 있는지 여부
+let enteringPrismTimer = 0; // 프리즘 성 안으로 들어갈 때 타이머
+let inPrismCorridor = false; // 프리즘 성 내부 (몬스터 20마리)
+let inHiddenBossRoom = false; // 히든 보스(크리스탈 기사) 방!
+let inWitchCorridor = false; // 보석이 많은 복도 (몬스터 30마리)
+let inWitchRoom = false; // 최종 히든 보스(마녀) 방!
+let inDragonCorridor = false; // 드래곤 복도 (몬스터 50마리)
+let inDragonRoom = false; // 최종 보스(드래곤) 방!
+let afterWitch = false; // 마녀를 잡고 포탈을 탔는지 여부
+let afterKnight = false; // 크리스탈 기사를 잡고 포탈을 탔는지 여부
+let prismDoorOpenProgress = 0; // 몬스터 20마리 다 잡으면 문 열리는 애니메이션 (0 -> 1)
+let prismDoorOpened = false;
+let witchDoorOpenProgress = 0;
+let witchDoorOpened = false;
+let dragonDoorOpenProgress = 0;
+let dragonDoorOpened = false;
+let dragon = {
+  x: 1050,
+  y: GROUND_Y - 170,
+  width: 140,
+  height: 170,
+  vx: 2.5,
+  hp: 1000000,
+  maxHp: 1000000,
+  alive: true,
+  breathTimer: 70,
+  meleeCooldown: 60,
+  ultState: 'none',
+  ultTimer: 0,
+  ultFlashTimer: 0,
+  eventTimer: 360,
+  demonsSummoned: false,
+  demonHealDelay: 600,
+};
+let dragonDemons = [];
+const dragonShield = { x: 260, y: GROUND_Y - 120, width: 44, height: 120 };
+let witch = {
+  x: 700,
+  y: GROUND_Y - 120,
+  width: 80,
+  height: 120,
+  vx: 2.4,
+  hp: 10000,
+  maxHp: 10000,
+  alive: true,
+  attackTimer: 55,
+  eventTimer: 360,
+  ultWarnTimer: 0, // 5초(300프레임) 전 벽 생성 + 경고!
+  ultFlashTimer: 0,
+};
+const witchWall = { x: 240, y: GROUND_Y - 110, width: 34, height: 110 };
+let hiddenBoss = {
+  x: 680,
+  y: GROUND_Y - 120,
+  width: 80,
+  height: 120,
+  vx: 2.2,
+  hp: 1500,
+  maxHp: 1500,
+  alive: true,
+  guarding: false,
+  guardTimer: 0,
+  ultState: 'none', // 'none' | 'slam_down' | 'slam_up'
+  ultTimer: 0,
+  meleeCooldown: 60,
+};
+let flyTimer = 0; // 스페이스바 2번 누르면 10초간 비행!
+let flyUsed = false; // 한 번 10초 날고 나면 다시 못 날게 해요!
 let slashTimer = 0; // 좌클릭 공격 모션 타이머
 let boss = { x: 700, y: GROUND_Y - 110, width: 80, height: 110, vx: 2.0, hp: 500, maxHp: 500, talked: false, alive: true };
 let bossPortal = null;
@@ -434,15 +507,21 @@ const BGM_BY_STAGE = {
     interval: 280,
   },
   11: {
-    notes: [130.81, 146.83, 155.56, 146.83, 130.81, 116.54, 130.81, 98.0], // 11스테이지(마왕성 복도) 음악!
+    notes: [523.25, 659.25, 783.99, 1046.5, 880.0, 783.99, 659.25, 587.33], // 프리즘 시티 신비롭고 화려한 음악!
     type: 'triangle',
-    interval: 250,
+    interval: 230,
   },
 };
 
 function startBgm() {
   stopBgm();
-  const bgm = inBossRoom
+  const bgm = inDragonRoom
+    ? {
+        notes: [130.81, 155.56, 174.61, 196.0, 174.61, 155.56, 130.81, 116.54], // 드래곤 방 최종 보스 음악!
+        type: 'sawtooth',
+        interval: 145,
+      }
+    : inBossRoom
     ? {
         notes: [146.83, 155.56, 164.81, 155.56, 146.83, 130.81, 146.83, 196.0], // 마왕의 방 긴장되는 보스전 음악!
         type: 'sawtooth',
@@ -573,8 +652,65 @@ btnReplay.addEventListener('click', () => {
   startBgm();
 });
 
+btnHiddenBoss.addEventListener('click', () => {
+  initAudio();
+  if (afterKnight) {
+    afterKnight = false;
+    gameState = 'playing';
+    screenVictory.classList.add('hidden');
+    inHiddenBossRoom = false;
+    inWitchCorridor = true;
+    bossPortal = null;
+    flyTimer = 0;
+    flyUsed = true;
+    cat.x = 80;
+    cat.y = GROUND_Y - cat.height;
+    cameraX = 0;
+    witchDoorOpenProgress = 0;
+    witchDoorOpened = false;
+    generateCorridorMonsters({ isWitchCorridor: true });
+    startBgm();
+    return;
+  }
+  if (afterWitch) {
+    afterWitch = false;
+    gameState = 'playing';
+    screenVictory.classList.add('hidden');
+    inWitchRoom = false;
+    inDragonCorridor = true;
+    bossPortal = null;
+    cat.x = 80;
+    cat.y = GROUND_Y - cat.height;
+    cameraX = 0;
+    dragonDoorOpenProgress = 0;
+    dragonDoorOpened = false;
+    generateCorridorMonsters({ isDragonCorridor: true });
+    startBgm();
+    return;
+  }
+  currentStage = 11; // 프리즘 시티!
+  timeLeftSeconds = 300;
+  startStage(currentStage);
+  startBgm();
+});
+
 btnTimeoutReplay.addEventListener('click', () => {
   initAudio();
+  currentStage = 1;
+  timeLeftSeconds = 300;
+  startStage(currentStage);
+  startBgm();
+});
+
+btnEnding.addEventListener('click', () => {
+  screenVictory.classList.add('hidden');
+  screenEnding.classList.remove('hidden');
+  playClearSound();
+});
+
+btnEndingReplay.addEventListener('click', () => {
+  initAudio();
+  screenEnding.classList.add('hidden');
   currentStage = 1;
   timeLeftSeconds = 300;
   startStage(currentStage);
@@ -587,7 +723,10 @@ btnHome.addEventListener('click', () => {
   screenStart.classList.remove('hidden');
   screenClear.classList.add('hidden');
   screenVictory.classList.add('hidden');
+  screenEnding.classList.add('hidden');
   screenTimeout.classList.add('hidden');
+  btnHiddenBoss.classList.remove('hidden');
+  btnEnding.classList.add('hidden');
 });
 
 // 마우스 좌클릭 공격 (마왕의 방에서!)
@@ -638,8 +777,24 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (e.code === 'F4') {
+    e.preventDefault();
+    oneShotMode = !oneShotMode;
+    alertMessage = oneShotMode ? '💥 F4 데미지 10000000 켜짐!' : '데미지 원래대로!';
+    alertTimer = 90;
+    return;
+  }
+  if (e.code === 'F6') {
+    e.preventDefault();
+    if (gameState === 'playing' && inDragonRoom && dragon.alive) {
+      dragon.hp = 100;
+      alertMessage = '🐉 F6: 드래곤 체력이 100이 되었어요!';
+      alertTimer = 90;
+    }
+    return;
+  }
   if (e.code === 'KeyJ') {
-    if (gameState === 'playing' && (inCastleCorridor || inBossRoom) && slashTimer === 0) {
+    if (gameState === 'playing' && (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom) && slashTimer === 0) {
       slashTimer = 6; // 일반공격 속도: 0.1초(6프레임)마다 1번!
       playJumpSound();
       playerProjectiles.push({
@@ -654,10 +809,12 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyK') {
-    if (gameState === 'playing' && (inCastleCorridor || inBossRoom) && ultCharge >= 10) {
+    if (gameState === 'playing' && (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom) && ultCharge >= 10) {
       ultCharge = 0;
       slashTimer = 18;
-      playerHp = Math.min(DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp, playerHp + 10); // 궁극기 사용 시 체력 10 회복!
+      const maxHp = inDragonRoom ? 5000 : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+      const healAmtK = inDragonRoom ? 5000 : inWitchRoom ? 800 : currentStage === 11 ? 80 : 10;
+      playerHp = Math.min(maxHp, playerHp + healAmtK); // 마녀 방에서는 800, 프리즘 시티에서는 80, 그 외엔 10 회복!
       playStarSound();
       playerProjectiles.push({
         x: cat.x + cat.width / 2 + cat.facing * 24,
@@ -671,13 +828,48 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyH') {
-    if (gameState === 'playing' && (inCastleCorridor || inBossRoom) && superCharge >= 5) {
+    if (gameState === 'playing' && (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom) && superCharge >= 5) {
       superCharge = 0;
       playerSuperFlashTimer = 25;
-      playerHp = Math.min(DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp, playerHp + 20); // 전체공격 사용 시 체력 20 회복!
+      const maxHp = inDragonRoom ? 5000 : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+      const healAmtH = inDragonRoom ? 5000 : inWitchRoom ? 800 : currentStage === 11 ? 80 : 20;
+      playerHp = Math.min(maxHp, playerHp + healAmtH);
       playClearSound();
-      if (inCastleCorridor) {
+      if (inCastleCorridor || inPrismCorridor || inWitchCorridor || inDragonCorridor) {
         for (const m of corridorMonsters) m.alive = false;
+      }
+      if (inDragonRoom && dragon.alive) {
+        dragon.hp = Math.max(0, dragon.hp - 1500);
+        for (const d of dragonDemons) {
+          if (d.alive) {
+            d.hp = Math.max(0, d.hp - 1500);
+            if (d.hp <= 0) d.alive = false;
+          }
+        }
+        if (dragon.hp <= 0) {
+          dragon.alive = false;
+          bossPortal = { x: 1220, y: GROUND_Y - 110, width: 60, height: 110 };
+          alertMessage = '🌀 우주 크리스탈 드래곤을 물리쳤어요! 포탈로 들어가세요!';
+          alertTimer = 150;
+        }
+      }
+      if (inWitchRoom && witch.alive) {
+        witch.hp = Math.max(0, witch.hp - 1000);
+        if (witch.hp <= 0) {
+          witch.alive = false;
+          bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+          alertMessage = '🌀 마녀를 물리쳤어요! 포탈로 들어가세요!';
+          alertTimer = 120;
+        }
+      }
+      if (inHiddenBossRoom && hiddenBoss.alive) {
+        hiddenBoss.hp = Math.max(0, hiddenBoss.hp - (hiddenBoss.guarding ? 50 : 100));
+        if (hiddenBoss.hp <= 0) {
+          hiddenBoss.alive = false;
+          bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+          alertMessage = '🌀 크리스탈 기사를 물리쳤어요! 포탈로 들어가세요!';
+          alertTimer = 120;
+        }
       }
       if (inBossRoom && boss.alive) {
         const superDmg = Math.max(1, Math.round(30 * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
@@ -696,6 +888,14 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
   if (e.code === 'Space') {
     e.preventDefault(); // 화면이 아래로 스크롤되지 않게 막아요
+    if (gameState === 'playing' && !cat.onGround && flyTimer === 0 && !flyUsed && currentStage === 11 && !inWitchCorridor && !inWitchRoom) {
+      // 프리즘 시티에서 공중에 있을 때 스페이스바를 한 번 더 누르면 10초간 비행! (1회만 가능)
+      flyTimer = 600;
+      flyUsed = true;
+      playStarSound();
+      alertMessage = '🪽 10초 동안 하늘을 날 수 있어요!';
+      alertTimer = 80;
+    }
     keys.jump = true;
   }
 });
@@ -803,10 +1003,19 @@ function startStage(stageNum) {
   blackHoleTimer = STAGE_CONFIGS[stageNum].blackHoleInterval || 7200; // 스테이지별 블랙홀 간격!
   inCastleCorridor = false;
   inBossRoom = false;
+  inPrismCorridor = false;
+  inHiddenBossRoom = false;
+  inWitchCorridor = false;
+  inWitchRoom = false;
+  inDragonCorridor = false;
+  inDragonRoom = false;
   screenStart.classList.add('hidden');
   screenClear.classList.add('hidden');
   screenVictory.classList.add('hidden');
+  screenEnding.classList.add('hidden');
   screenTimeout.classList.add('hidden');
+  btnHiddenBoss.classList.remove('hidden');
+  btnEnding.classList.add('hidden');
 
   resetCatAndHazards();
   updateHUD();
@@ -880,9 +1089,11 @@ function generateUmbrellaItem(stage) {
 
 function generateCorridorMonsters(stage) {
   corridorMonsters = [];
-  if (!stage.isCorridor) return;
-  for (let i = 0; i < 10; i++) {
-    const mx = 320 + i * 215;
+  if (!stage.isCorridor && !stage.isPrismCorridor && !stage.isWitchCorridor && !stage.isDragonCorridor) return;
+  const count = stage.isDragonCorridor ? 50 : stage.isWitchCorridor ? 30 : stage.isPrismCorridor ? 20 : 10;
+  const spacing = stage.isDragonCorridor ? 130 : stage.isWitchCorridor ? 135 : stage.isPrismCorridor ? 140 : 215;
+  for (let i = 0; i < count; i++) {
+    const mx = 320 + i * spacing;
     corridorMonsters.push({
       x: mx,
       y: GROUND_Y - 36,
@@ -915,7 +1126,64 @@ function resetCatAndHazards() {
   barrageIntervalTimer = 0;
   blackHoleActiveTimer = 0; // 죽어도 블랙홀 타이머는 초기화하지 않아요!
   enteringCastleTimer = 0;
+  enteringPrismTimer = 0;
+  prismDoorOpenProgress = 0;
+  prismDoorOpened = false;
+  witchDoorOpenProgress = 0;
+  witchDoorOpened = false;
+  dragonDoorOpenProgress = 0;
+  dragonDoorOpened = false;
+  dragonDemons = [];
+  dragon = {
+    x: 1050,
+    y: GROUND_Y - 170,
+    width: 140,
+    height: 170,
+    vx: 2.5,
+    hp: 1000000,
+    maxHp: 1000000,
+    alive: true,
+    breathTimer: 70,
+    meleeCooldown: 60,
+    ultState: 'none',
+    ultTimer: 0,
+    ultFlashTimer: 0,
+    eventTimer: 360,
+    demonsSummoned: false,
+    demonHealDelay: 600,
+  };
+  flyTimer = 0;
+  flyUsed = false;
   slashTimer = 0;
+  witch = {
+    x: 700,
+    y: GROUND_Y - 120,
+    width: 80,
+    height: 120,
+    vx: 2.4,
+    hp: 10000,
+    maxHp: 10000,
+    alive: true,
+    attackTimer: 55,
+    eventTimer: 360,
+    ultWarnTimer: 0,
+    ultFlashTimer: 0,
+  };
+  hiddenBoss = {
+    x: 680,
+    y: GROUND_Y - 120,
+    width: 80,
+    height: 120,
+    vx: 2.2,
+    hp: 1500,
+    maxHp: 1500,
+    alive: true,
+    guarding: false,
+    guardTimer: 0,
+    ultState: 'none',
+    ultTimer: 0,
+    meleeCooldown: 60,
+  };
   boss = { x: 700, y: GROUND_Y - 110, width: 80, height: 110, vx: 2.0, hp: 500, maxHp: 500, talked: false, alive: true };
   bossPortal = null;
   bossProjectiles = [];
@@ -936,7 +1204,7 @@ function resetCatAndHazards() {
   generateTrees(STAGE_CONFIGS[currentStage]);
   generateClouds(STAGE_CONFIGS[currentStage]);
   generateUmbrellaItem(STAGE_CONFIGS[currentStage]);
-  generateCorridorMonsters({ isCorridor: inCastleCorridor });
+  generateCorridorMonsters({ isCorridor: inCastleCorridor, isPrismCorridor: inPrismCorridor, isWitchCorridor: inWitchCorridor, isDragonCorridor: inDragonCorridor });
 }
 
 function triggerRestart(reason) {
@@ -946,9 +1214,9 @@ function triggerRestart(reason) {
 }
 
 function updateHUD() {
-  hudStage.textContent = `${currentStage} / 10`;
+  hudStage.textContent = currentStage === 11 ? '프리즘 시티 🌈' : `${currentStage} / 10`;
   hudDifficulty.textContent = `${selectedDifficulty}단계`;
-  if (inBossRoom) {
+  if (inBossRoom || currentStage === 11) {
     hudTime.textContent = '무제한';
   } else {
     const min = String(Math.floor(timeLeftSeconds / 60)).padStart(2, '0');
@@ -976,6 +1244,21 @@ function update() {
 
   const stage = STAGE_CONFIGS[currentStage];
   const diff = DIFFICULTY_SETTINGS[selectedDifficulty];
+
+  if (enteringPrismTimer > 0) {
+    enteringPrismTimer--;
+    if (enteringPrismTimer <= 0) {
+      inPrismCorridor = true;
+      cat.x = 80;
+      cat.y = GROUND_Y - cat.height;
+      cameraX = 0;
+      prismDoorOpenProgress = 0;
+      prismDoorOpened = false;
+      generateCorridorMonsters({ isPrismCorridor: true });
+      startBgm();
+    }
+    return;
+  }
 
   frameCount++;
   if (alertTimer > 0) alertTimer--;
@@ -1015,8 +1298,8 @@ function update() {
     }
   }
 
-  // 1초마다 남은 시간 줄이기 (마왕의 방에서는 제한시간 없음!)
-  if (!inBossRoom && frameCount % 60 === 0) {
+  // 1초마다 남은 시간 줄이기 (마왕의 방과 프리즘 시티에서는 제한시간 없음!)
+  if (!inBossRoom && currentStage !== 11 && frameCount % 60 === 0) {
     timeLeftSeconds--;
     updateHUD();
     if (timeLeftSeconds <= 0) {
@@ -1039,8 +1322,14 @@ function update() {
     cat.vx = 0;
   }
 
-  // 점프 (마왕성 복도에서는 점프를 못해요! 우주에서는 점프력을 낮춰서 적당히 떠요)
-  if (keys.jump && cat.onGround && !inCastleCorridor) {
+  // 점프 & 10초 비행 (스페이스바 2번)
+  if (flyTimer > 0) {
+    flyTimer--;
+    if (keys.jump) {
+      cat.vy = -4.5;
+      cat.onGround = false;
+    }
+  } else if (keys.jump && cat.onGround && !inCastleCorridor) {
     cat.vy = stage.isSpace ? JUMP_FORCE * 0.68 : JUMP_FORCE;
     cat.onGround = false;
     playJumpSound();
@@ -1070,7 +1359,7 @@ function update() {
   }
 
   // 화면 밖으로 나가지 않게 막기
-  const activeWorldWidth = inBossRoom ? VIEW_WIDTH : inCastleCorridor ? 2800 : stage.worldWidth;
+  const activeWorldWidth = (inBossRoom || inHiddenBossRoom || inWitchRoom) ? VIEW_WIDTH : inDragonRoom ? 1400 : inDragonCorridor ? 7000 : inWitchCorridor ? 4600 : inPrismCorridor ? 3400 : inCastleCorridor ? 2800 : stage.worldWidth;
   if (cat.x < 10) cat.x = 10;
   if (cat.x + cat.width > activeWorldWidth - 20) {
     cat.x = activeWorldWidth - 20 - cat.width;
@@ -1167,6 +1456,15 @@ function update() {
 
     if (!shelteredByTree && !godMode && invincibleTimer === 0 && isColliding(cat, drop, 6)) {
       playSplashSound();
+      if (inDragonRoom) {
+        playerHp -= 1000; // 드래곤 방 운석 데미지 1000!
+        raindrops.splice(i, 1);
+        if (playerHp <= 0) {
+          triggerRestart('☄️ 드래곤 방 운석에 쓰러졌어요! 처음부터 다시!');
+          return;
+        }
+        continue;
+      }
       if (inBossRoom) {
         playerHp--;
         raindrops.splice(i, 1);
@@ -1290,7 +1588,64 @@ function update() {
           barrageIntervalTimer = 0;
   blackHoleActiveTimer = 0; // 죽어도 블랙홀 타이머는 초기화하지 않아요!
   enteringCastleTimer = 0;
+  enteringPrismTimer = 0;
+  prismDoorOpenProgress = 0;
+  prismDoorOpened = false;
+  witchDoorOpenProgress = 0;
+  witchDoorOpened = false;
+  dragonDoorOpenProgress = 0;
+  dragonDoorOpened = false;
+  dragonDemons = [];
+  dragon = {
+    x: 1050,
+    y: GROUND_Y - 170,
+    width: 140,
+    height: 170,
+    vx: 2.5,
+    hp: 1000000,
+    maxHp: 1000000,
+    alive: true,
+    breathTimer: 70,
+    meleeCooldown: 60,
+    ultState: 'none',
+    ultTimer: 0,
+    ultFlashTimer: 0,
+    eventTimer: 360,
+    demonsSummoned: false,
+    demonHealDelay: 600,
+  };
+  flyTimer = 0;
+  flyUsed = false;
   slashTimer = 0;
+  witch = {
+    x: 700,
+    y: GROUND_Y - 120,
+    width: 80,
+    height: 120,
+    vx: 2.4,
+    hp: 10000,
+    maxHp: 10000,
+    alive: true,
+    attackTimer: 55,
+    eventTimer: 360,
+    ultWarnTimer: 0,
+    ultFlashTimer: 0,
+  };
+  hiddenBoss = {
+    x: 680,
+    y: GROUND_Y - 120,
+    width: 80,
+    height: 120,
+    vx: 2.2,
+    hp: 1500,
+    maxHp: 1500,
+    alive: true,
+    guarding: false,
+    guardTimer: 0,
+    ultState: 'none',
+    ultTimer: 0,
+    meleeCooldown: 60,
+  };
   boss = { x: 700, y: GROUND_Y - 110, width: 80, height: 110, vx: 2.0, hp: 500, maxHp: 500, talked: false, alive: true };
   bossPortal = null;
   bossProjectiles = [];
@@ -1393,8 +1748,8 @@ function update() {
     }
   }
 
-  // 10스테이지 마왕성 복도 몬스터 10마리 업데이트 (플레이어를 쫓아와요!) & 밟아 처치!
-  if (inCastleCorridor) {
+  // 10스테이지 마왕성 복도 / 프리즘 성 / 마녀 보석 복도 / 드래곤 복도 몬스터 업데이트 & 밟아 처치!
+  if (inCastleCorridor || inPrismCorridor || inWitchCorridor || inDragonCorridor) {
     for (const m of corridorMonsters) {
       if (!m.alive) continue;
       if (Math.abs(cat.x - m.x) < 520) {
@@ -1405,8 +1760,8 @@ function update() {
       }
 
       if (isColliding(cat, m, 2)) {
-        // 위에서 점프해서 누르면 몬스터가 죽어요!
-        if (cat.vy > 0 && cat.y + cat.height <= m.y + 20) {
+        // 10스테이지 마왕성 복도에서만 점프로 밟아 죽일 수 있고, 프리즘 시티 복도들은 마법으로만 잡아요!
+        if (inCastleCorridor && cat.vy > 0 && cat.y + cat.height <= m.y + 20) {
           m.alive = false;
           cat.vy = -10; // 밟고 살짝 튕겨 오름!
           playJumpSound();
@@ -1422,10 +1777,31 @@ function update() {
   // 마법 고양이 원거리 공격(J) / 궁극기(K) 업데이트
   for (let i = playerProjectiles.length - 1; i >= 0; i--) {
     const p = playerProjectiles[i];
-    // 마왕의 방에서는 마왕에게 자동으로 유도되어 날아가요!
+    // 마왕의 방 / 크리스탈 기사 방에서는 보스에게 자동으로 유도되어 날아가요!
     if (inBossRoom && boss.alive) {
       const tx = boss.x + boss.width / 2 - (p.x + p.width / 2);
       const ty = boss.y + boss.height / 2 - (p.y + p.height / 2);
+      const dist = Math.hypot(tx, ty) || 1;
+      const spd = p.isUlt ? 10.5 : 8.5;
+      p.x += (tx / dist) * spd;
+      p.y += (ty / dist) * spd;
+    } else if (inDragonRoom && dragon.alive) {
+      const tx = dragon.x + dragon.width / 2 - (p.x + p.width / 2);
+      const ty = dragon.y + dragon.height / 2 - (p.y + p.height / 2);
+      const dist = Math.hypot(tx, ty) || 1;
+      const spd = p.isUlt ? 11.5 : 9.5;
+      p.x += (tx / dist) * spd;
+      p.y += (ty / dist) * spd;
+    } else if (inWitchRoom && witch.alive) {
+      const tx = witch.x + witch.width / 2 - (p.x + p.width / 2);
+      const ty = witch.y + witch.height / 2 - (p.y + p.height / 2);
+      const dist = Math.hypot(tx, ty) || 1;
+      const spd = p.isUlt ? 10.5 : 8.5;
+      p.x += (tx / dist) * spd;
+      p.y += (ty / dist) * spd;
+    } else if (inHiddenBossRoom && hiddenBoss.alive) {
+      const tx = hiddenBoss.x + hiddenBoss.width / 2 - (p.x + p.width / 2);
+      const ty = hiddenBoss.y + hiddenBoss.height / 2 - (p.y + p.height / 2);
       const dist = Math.hypot(tx, ty) || 1;
       const spd = p.isUlt ? 10.5 : 8.5;
       p.x += (tx / dist) * spd;
@@ -1441,9 +1817,9 @@ function update() {
       continue;
     }
 
-    if (inCastleCorridor) {
+    if (inCastleCorridor || inPrismCorridor || inWitchCorridor || inDragonCorridor) {
       for (const m of corridorMonsters) {
-        if (m.alive && isColliding(p, m, 0)) {
+        if (m.alive && isColliding(p, m, -6)) {
           m.alive = false;
           hit = true;
           if (!p.isUlt && ultCharge < 10) ultCharge++;
@@ -1453,10 +1829,71 @@ function update() {
       }
     }
 
+    if (inDragonRoom && dragon.alive) {
+      // 소환된 마왕 4마리 먼저 공격 가능!
+      for (const d of dragonDemons) {
+        if (d.alive && isColliding(p, d, 0)) {
+          hit = true;
+          const dDmg = oneShotMode ? 10000000 : p.isUlt ? 1000 : 100;
+          d.hp = Math.max(0, d.hp - dDmg);
+          if (d.hp <= 0) d.alive = false;
+          if (!p.isUlt && ultCharge < 10) ultCharge++;
+          if (p.isUlt && superCharge < 5) superCharge++;
+          break;
+        }
+      }
+      // 마왕이 살아있으면 드래곤은 무적! 마왕이 다 죽어야 드래곤을 때릴 수 있어요!
+      const demonsAlive = dragonDemons.some((d) => d.alive);
+      if (!hit && !demonsAlive && isColliding(p, dragon, 0)) {
+        hit = true;
+        const dmg = oneShotMode ? 10000000 : p.isUlt ? 1000 : 100;
+        dragon.hp = Math.max(0, dragon.hp - dmg);
+        if (!p.isUlt && ultCharge < 10) ultCharge++;
+        if (p.isUlt && superCharge < 5) superCharge++;
+        if (dragon.hp <= 0) {
+          dragon.alive = false;
+          playClearSound();
+          bossPortal = { x: 1220, y: GROUND_Y - 110, width: 60, height: 110 };
+          alertMessage = '🌀 우주 크리스탈 드래곤을 물리쳤어요! 포탈로 들어가세요!';
+          alertTimer = 150;
+        }
+      }
+    }
+
+    if (inWitchRoom && witch.alive && isColliding(p, witch, 0)) {
+      hit = true;
+      const dmg = oneShotMode ? 10000000 : p.isUlt ? 300 : 50;
+      witch.hp = Math.max(0, witch.hp - dmg);
+      if (!p.isUlt && ultCharge < 10) ultCharge++;
+      if (p.isUlt && superCharge < 5) superCharge++;
+      if (witch.hp <= 0) {
+        witch.alive = false;
+        playClearSound();
+        bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+        alertMessage = '🌀 마녀를 물리쳤어요! 포탈로 들어가세요!';
+        alertTimer = 120;
+      }
+    }
+
+    if (inHiddenBossRoom && hiddenBoss.alive && isColliding(p, hiddenBoss, 0)) {
+      hit = true;
+      const rawDmg = p.isUlt ? 30 : 10;
+      const dmg = oneShotMode ? 10000000 : hiddenBoss.guarding ? Math.max(1, Math.floor(rawDmg / 3)) : rawDmg;
+      hiddenBoss.hp = Math.max(0, hiddenBoss.hp - dmg);
+      if (!p.isUlt && ultCharge < 10) ultCharge++;
+      if (p.isUlt && superCharge < 5) superCharge++;
+      if (hiddenBoss.hp <= 0) {
+        hiddenBoss.alive = false;
+        playClearSound();
+        bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+        alertMessage = '🌀 크리스탈 기사를 물리쳤어요! 포탈로 들어가세요!';
+        alertTimer = 120;
+      }
+    }
     if (inBossRoom && boss.alive && isColliding(p, boss, 0)) {
       hit = true;
       const baseDmg = p.isUlt ? 20 : 1;
-      const dmg = Math.max(1, Math.round(baseDmg * diff.playerDmgMul));
+      const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round(baseDmg * diff.playerDmgMul));
       boss.hp = Math.max(0, boss.hp - dmg);
       if (!p.isUlt && ultCharge < 10) ultCharge++;
       if (p.isUlt && superCharge < 5) superCharge++;
@@ -1584,20 +2021,20 @@ function update() {
     }
   }
 
-  // 마왕 마법 구체 업데이트 및 충돌
+  // 마왕의 방 / 마녀의 방 마법 구체 업데이트 및 충돌
   for (let i = bossProjectiles.length - 1; i >= 0; i--) {
     const p = bossProjectiles[i];
     p.x += p.vx;
     p.y += p.vy;
     // 벽에 부딪히면 일반 마법 공격도 막아줘요!
-    if (isColliding(p, bossWall, 0)) {
+    if ((inBossRoom && isColliding(p, bossWall, 0)) || (inWitchRoom && witch.ultWarnTimer > 0 && isColliding(p, witchWall, 0))) {
       bossProjectiles.splice(i, 1);
       continue;
     }
     if (!godMode && isColliding(cat, p, 2)) {
       bossProjectiles.splice(i, 1);
-      const baseBossDmg = boss.hp <= 100 ? 5 : 1;
-      playerHp -= Math.max(1, Math.round(baseBossDmg * diff.bossDmgMul)); // 난이도별 마왕 데미지!
+      const dmg = inDragonRoom ? 2000 : inWitchRoom ? 50 : Math.max(1, Math.round((boss.hp <= 100 ? 5 : 1) * diff.bossDmgMul));
+      playerHp -= dmg;
       playSplashSound();
       if (playerHp <= 0) {
         triggerRestart('😈 마왕의 마법에 10대 맞았어요! 처음부터 다시!');
@@ -1625,35 +2062,350 @@ function update() {
     return;
   }
 
-  // 5. 오른쪽 고양이 집(또는 마왕성 / 복도 끝) 도착 확인
-  const goalX = inBossRoom ? 99999 : inCastleCorridor ? 2800 - 150 : houseX;
-  if (cat.x + cat.width >= goalX + 20) {
+  // 프리즘 성 내부: 몬스터 20마리를 다 잡으면 문이 열리는 애니메이션!
+  if (inPrismCorridor) {
+    const allDead = corridorMonsters.length > 0 && corridorMonsters.every((m) => !m.alive);
+    if (allDead && !prismDoorOpened) {
+      prismDoorOpened = true;
+      playClearSound();
+      alertMessage = '🚪 프리즘 성의 문이 열렸어요!';
+      alertTimer = 110;
+    }
+    if (prismDoorOpened && prismDoorOpenProgress < 1) {
+      prismDoorOpenProgress = Math.min(1, prismDoorOpenProgress + 0.02);
+    }
+  }
+
+  // 히든 보스(크리스탈 기사) 업데이트: 근접 공격(10), 가끔 방어, 궁극기(50, 점프로 회피!)
+  if (inHiddenBossRoom && hiddenBoss.alive) {
+    // 가끔씩 방어
+    if (hiddenBoss.guardTimer > 0) {
+      hiddenBoss.guardTimer--;
+      if (hiddenBoss.guardTimer === 0) hiddenBoss.guarding = false;
+    } else if (Math.random() < 0.005 && hiddenBoss.ultState === 'none') {
+      hiddenBoss.guarding = true;
+      hiddenBoss.guardTimer = 90;
+    }
+
+    // 궁극기 상태 머신: 검을 바닥에 꽂고 -> 다시 올리며 충격파(50 데미지)
+    if (hiddenBoss.ultState === 'slam_down') {
+      hiddenBoss.ultTimer--;
+      if (hiddenBoss.ultTimer <= 0) {
+        hiddenBoss.ultState = 'slam_up';
+        hiddenBoss.ultTimer = 25;
+        playLightningSound();
+        // 점프해서 공중에 있으면 안 맞아요!
+        if (!godMode && cat.y + cat.height >= GROUND_Y - 16) {
+          playerHp -= 50;
+          if (playerHp <= 0) {
+            triggerRestart('💎 크리스탈 기사의 궁극기에 쓰러졌어요! 점프로 피하세요!');
+            return;
+          }
+        }
+      }
+    } else if (hiddenBoss.ultState === 'slam_up') {
+      hiddenBoss.ultTimer--;
+      if (hiddenBoss.ultTimer <= 0) hiddenBoss.ultState = 'none';
+    } else {
+      // 근접 추격 및 검 공격 (데미지 10)
+      const dist = cat.x - hiddenBoss.x;
+      if (Math.abs(dist) > 55) {
+        hiddenBoss.x += dist > 0 ? 2.0 : -2.0;
+      }
+      hiddenBoss.meleeCooldown--;
+      if (hiddenBoss.meleeCooldown <= 0) {
+        if (Math.random() < 0.16) {
+          hiddenBoss.ultState = 'slam_down';
+          hiddenBoss.ultTimer = 180; // 3초(180프레임) 전부터 바닥이 빨강색으로 바뀌어요!
+          hiddenBoss.meleeCooldown = 180;
+          alertMessage = '⚠️ 크리스탈 기사가 검을 바닥에 꽂았어요! 점프하세요!';
+          alertTimer = 90;
+        } else if (isColliding(cat, hiddenBoss, -18)) {
+          hiddenBoss.meleeCooldown = 55;
+          if (!godMode) {
+            playerHp -= 10;
+            playSplashSound();
+            if (playerHp <= 0) {
+              triggerRestart('⚔️ 크리스탈 기사의 검에 쓰러졌어요!');
+              return;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 히든 보스방 포탈 -> 다시 하기 / 히든보스 잡기 선택 화면!
+  if (inHiddenBossRoom && bossPortal && isColliding(cat, bossPortal, 4)) {
     stopBgm();
     playClearSound();
-    if (inCastleCorridor) {
-      // 복도 끝 마왕의 방 입구로 들어가면 마왕의 방으로!
-      inCastleCorridor = false;
-      inBossRoom = true;
-      cat.x = 80;
-      cat.y = GROUND_Y - cat.height;
-      cameraX = 0;
-      updateHUD();
-      startBgm();
-    } else if (stage.isDemonCastle && !inCastleCorridor) {
-      enteringCastleTimer = 90; // 1.5초 동안 화면이 검은색으로 바뀌며 마왕성 안으로 들어가요!
-    } else if (currentStage < 10) {
-      gameState = 'clear';
-      clearTitle.textContent = `🎉 ${currentStage}스테이지 성공!`;
-      clearDesc.textContent =
-        currentStage === 3
-          ? '이제 4스테이지: 지옥 버전으로 출발할까요? 😈🔥'
-          : currentStage === 6
-            ? '이제 마지막 7스테이지: 우주 버전으로 출발할까요? 🚀🌌'
-            : `${currentStage + 1}스테이지로 넘어가 볼까요?`;
-      screenClear.classList.remove('hidden');
+    afterKnight = true;
+    gameState = 'victory';
+    screenVictory.classList.remove('hidden');
+    return;
+  }
+
+  // 보석 복도: 몬스터 30마리를 다 잡으면 문이 열려요!
+  if (inWitchCorridor) {
+    const allDead = corridorMonsters.length > 0 && corridorMonsters.every((m) => !m.alive);
+    if (allDead && !witchDoorOpened) {
+      witchDoorOpened = true;
+      playClearSound();
+      alertMessage = '🚪 마녀의 방 문이 열렸어요!';
+      alertTimer = 110;
+    }
+    if (witchDoorOpened && witchDoorOpenProgress < 1) {
+      witchDoorOpenProgress = Math.min(1, witchDoorOpenProgress + 0.02);
+    }
+  }
+
+  // 마녀의 방 업데이트 (체력 10000, 일반 50, 궁극기 500 + 5초 전 벽 생성!)
+  if (inWitchRoom && witch.alive) {
+    // 날지 않고 바닥을 걸어서 고양이를 향해 다가와요!
+    witch.y = GROUND_Y - witch.height;
+    const wDist = cat.x - witch.x;
+    if (Math.abs(wDist) > 55) {
+      witch.x += wDist > 0 ? 1.8 : -1.8;
+    }
+    // 피난 벽이 있을 때는 마녀가 벽을 관통하지 못해요!
+    if (witch.ultWarnTimer > 0 && witch.x < witchWall.x + witchWall.width) {
+      witch.x = witchWall.x + witchWall.width;
+    }
+
+    witch.attackTimer--;
+    if (witch.attackTimer <= 0) {
+      witch.attackTimer = 55;
+      const dx = cat.x + cat.width / 2 - (witch.x + witch.width / 2);
+      const dy = cat.y + cat.height / 2 - (witch.y + witch.height / 2);
+      const dist = Math.hypot(dx, dy) || 1;
+      bossProjectiles.push({
+        x: witch.x + witch.width / 2,
+        y: witch.y + witch.height / 2,
+        vx: (dx / dist) * 5.8,
+        vy: (dy / dist) * 5.8,
+        width: 18,
+        height: 18,
+      });
+    }
+
+    if (witch.ultWarnTimer > 0) {
+      witch.ultWarnTimer--;
+      if (witch.ultWarnTimer === 0) {
+        witch.ultFlashTimer = 25;
+        playLightningSound();
+        // 벽 뒤에 숨어있으면 데미지를 안 입어요!
+        if (!godMode && cat.x + cat.width > witchWall.x + witchWall.width) {
+          playerHp -= 500;
+          if (playerHp <= 0) {
+            triggerRestart('🧙‍♀️ 마녀의 전체 공격(500)에 쓰러졌어요! 벽 뒤로 숨으세요!');
+            return;
+          }
+        }
+      }
     } else {
-      gameState = 'victory';
-      screenVictory.classList.remove('hidden');
+      witch.eventTimer--;
+      if (witch.eventTimer <= 0) {
+        witch.eventTimer = 420;
+        witch.ultWarnTimer = 300; // 5초(300프레임) 전에 벽이 나와요!
+        alertMessage = '🧱 5초 뒤 마녀의 전체 공격(500)! 벽 뒤로 숨으세요!';
+        alertTimer = 120;
+      }
+    }
+    if (witch.ultFlashTimer > 0) witch.ultFlashTimer--;
+  }
+
+  // 마녀의 방 포탈 -> 다시 하기 / 히든보스 잡기 선택 화면!
+  if (inWitchRoom && bossPortal && isColliding(cat, bossPortal, 4)) {
+    stopBgm();
+    playClearSound();
+    afterWitch = true;
+    gameState = 'victory';
+    screenVictory.classList.remove('hidden');
+    return;
+  }
+
+  // 드래곤 복도: 몬스터 50마리를 다 잡으면 문이 열려요!
+  if (inDragonCorridor) {
+    const allDead = corridorMonsters.length > 0 && corridorMonsters.every((m) => !m.alive);
+    if (allDead && !dragonDoorOpened) {
+      dragonDoorOpened = true;
+      playClearSound();
+      alertMessage = '🚪 최종 보스: 우주 크리스탈 드래곤의 방이 열렸어요!';
+      alertTimer = 120;
+    }
+    if (dragonDoorOpened && dragonDoorOpenProgress < 1) {
+      dragonDoorOpenProgress = Math.min(1, dragonDoorOpenProgress + 0.02);
+    }
+  }
+
+  // 최종 보스: 우주 크리스탈 드래곤 업데이트!
+  if (inDragonRoom && dragon.alive) {
+    // 기본적으로 운석이 계속 내려요 (데미지 1000)
+    if (frameCount % 22 === 0) {
+      raindrops.push({
+        x: cameraX + Math.random() * VIEW_WIDTH,
+        y: -30,
+        width: 24,
+        height: 24,
+        speed: 6.5 + Math.random() * 2,
+        isBig: false,
+      });
+    }
+
+    // 체력 100 이하일 때 마왕 4마리 소환 + 10초 뒤부터 초당 10 회복!
+    if (dragon.hp <= 100 && !dragon.demonsSummoned) {
+      dragon.demonsSummoned = true;
+      for (let d = 0; d < 4; d++) {
+        dragonDemons.push({ x: 500 + d * 180, y: GROUND_Y - 110, width: 70, height: 100, hp: 500, maxHp: 500, alive: true });
+      }
+      dragon.demonHealDelay = 600; // 10초(600프레임) 뒤부터 회복 시작
+      alertMessage = '😈 드래곤이 마왕 4마리를 소환했어요!';
+      alertTimer = 120;
+    }
+    if (dragon.demonsSummoned && dragonDemons.some((d) => d.alive)) {
+      if (dragon.demonHealDelay > 0) {
+        dragon.demonHealDelay--;
+      } else if (frameCount % 60 === 0) {
+        dragon.hp = Math.min(dragon.maxHp, dragon.hp + 10);
+      }
+    }
+
+    // 궁극기 (올라가서 3초 후 전체공격 10000, 3초 전 방어막 생성)
+    if (dragon.ultState === 'rising') {
+      dragon.y = Math.max(60, dragon.y - 4);
+      dragon.ultTimer--;
+      if (dragon.ultTimer <= 0) {
+        dragon.ultState = 'none';
+        dragon.y = GROUND_Y - dragon.height;
+        dragon.ultFlashTimer = 25;
+        playLightningSound();
+        if (!godMode && cat.x + cat.width > dragonShield.x + dragonShield.width) {
+          playerHp -= 10000;
+          if (playerHp <= 0) {
+            triggerRestart('🐉 드래곤의 전체공격(10000)에 쓰러졌어요! 방어막 뒤에 숨으세요!');
+            return;
+          }
+        }
+      }
+    } else {
+      dragon.x += dragon.vx;
+      if (dragon.x < 620 || dragon.x > 1200) dragon.vx *= -1;
+      dragon.breathTimer--;
+      if (dragon.breathTimer <= 0) {
+        dragon.breathTimer = 75;
+        const dx = cat.x - dragon.x;
+        const dy = cat.y - (dragon.y + 40);
+        const dist = Math.hypot(dx, dy) || 1;
+        bossProjectiles.push({
+          x: dragon.x,
+          y: dragon.y + 40,
+          vx: (dx / dist) * 6.5,
+          vy: (dy / dist) * 6.5,
+          width: 24,
+          height: 24,
+        });
+      }
+      dragon.meleeCooldown--;
+      if (dragon.meleeCooldown <= 0 && isColliding(cat, dragon, -10)) {
+        dragon.meleeCooldown = 50;
+        if (!godMode) {
+          playerHp -= 3000;
+          playSplashSound();
+          if (playerHp <= 0) {
+            triggerRestart('🐉 드래곤의 근접 공격(3000)에 쓰러졌어요!');
+            return;
+          }
+        }
+      }
+      dragon.eventTimer--;
+      if (dragon.eventTimer <= 0) {
+        dragon.eventTimer = 420;
+        dragon.ultState = 'rising';
+        dragon.ultTimer = 180; // 3초(180프레임) 전 방어막 생성!
+        alertMessage = '🛡️ 드래곤이 올라가요! 3초 뒤 전체공격(10000)! 방어막 뒤로!';
+        alertTimer = 110;
+      }
+    }
+    if (dragon.ultFlashTimer > 0) dragon.ultFlashTimer--;
+  }
+
+  // 드래곤 방 포탈 클리어! (다시 하기 / 엔딩 보기 버튼 표시)
+  if (inDragonRoom && bossPortal && isColliding(cat, bossPortal, 4)) {
+    stopBgm();
+    playClearSound();
+    btnHiddenBoss.classList.add('hidden');
+    btnEnding.classList.remove('hidden');
+    gameState = 'victory';
+    screenVictory.classList.remove('hidden');
+    return;
+  }
+
+  // 5. 오른쪽 고양이 집(또는 마왕성 / 복도 끝 / 프리즘 성 / 보석 복도 / 드래곤 복도) 도착 확인
+  const goalX = (inBossRoom || inHiddenBossRoom || inWitchRoom || inDragonRoom) ? 99999 : inDragonCorridor ? 7000 - 150 : inWitchCorridor ? 4600 - 150 : inPrismCorridor ? 3400 - 150 : inCastleCorridor ? 2800 - 150 : houseX;
+  if (cat.x + cat.width >= goalX + 20) {
+    if ((inPrismCorridor && !prismDoorOpened) || (inWitchCorridor && !witchDoorOpened) || (inDragonCorridor && !dragonDoorOpened)) {
+      // 몬스터를 다 잡아야 문이 열려요!
+    } else {
+      stopBgm();
+      playClearSound();
+      if (inDragonCorridor) {
+        inDragonCorridor = false;
+        inDragonRoom = true;
+        playerHp = 5000;
+        bossProjectiles = [];
+        raindrops = [];
+        cat.x = 80;
+        cat.y = GROUND_Y - cat.height;
+        cameraX = 0;
+        updateHUD();
+        startBgm();
+      } else if (inWitchCorridor) {
+        inWitchCorridor = false;
+        inWitchRoom = true;
+        playerHp = 1000;
+        bossProjectiles = [];
+        cat.x = 80;
+        cat.y = GROUND_Y - cat.height;
+        cameraX = 0;
+        updateHUD();
+        startBgm();
+      } else if (inPrismCorridor) {
+        // 프리즘 성 문을 통과하면 크리스탈 기사 히든 보스방으로!
+        inPrismCorridor = false;
+        inHiddenBossRoom = true;
+        playerHp = 100;
+        cat.x = 80;
+        cat.y = GROUND_Y - cat.height;
+        cameraX = 0;
+        updateHUD();
+        startBgm();
+      } else if (stage.isPrismCity && !inPrismCorridor) {
+        enteringPrismTimer = 90;
+      } else if (inCastleCorridor) {
+        // 복도 끝 마왕의 방 입구로 들어가면 마왕의 방으로!
+        inCastleCorridor = false;
+        inBossRoom = true;
+        cat.x = 80;
+        cat.y = GROUND_Y - cat.height;
+        cameraX = 0;
+        updateHUD();
+        startBgm();
+      } else if (stage.isDemonCastle && !inCastleCorridor) {
+        enteringCastleTimer = 90; // 1.5초 동안 화면이 검은색으로 바뀌며 마왕성 안으로 들어가요!
+      } else if (currentStage < 10) {
+        gameState = 'clear';
+        clearTitle.textContent = `🎉 ${currentStage}스테이지 성공!`;
+        clearDesc.textContent =
+          currentStage === 3
+            ? '이제 4스테이지: 지옥 버전으로 출발할까요? 😈🔥'
+            : currentStage === 6
+              ? '이제 마지막 7스테이지: 우주 버전으로 출발할까요? 🚀🌌'
+              : `${currentStage + 1}스테이지로 넘어가 볼까요?`;
+        screenClear.classList.remove('hidden');
+      } else {
+        gameState = 'victory';
+        screenVictory.classList.remove('hidden');
+      }
     }
   }
 }
@@ -1980,9 +2732,253 @@ function draw() {
     }
   }
 
-  // 오른쪽 끝 고양이 집 또는 마왕성 또는 마왕의 방 입구 그리기
-  if (inBossRoom) {
-    // 마왕의 방에서는 집을 그리지 않아요
+  // 프리즘 시티 보석과 크리스탈 배경
+  if (stage.isPrismCity) {
+    for (let g = 0; g < 22; g++) {
+      const gx = (g * 190 + 40) % VIEW_WIDTH;
+      const gy = 50 + (g * 73) % (GROUND_Y - 120);
+      ctx.fillStyle = g % 2 === 0 ? 'rgba(56, 189, 248, 0.35)' : 'rgba(236, 72, 153, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - 12);
+      ctx.lineTo(gx + 10, gy);
+      ctx.lineTo(gx, gy + 12);
+      ctx.lineTo(gx - 10, gy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // 히든 보스방 (크리스탈 기사) 배경
+  if (inHiddenBossRoom) {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, VIEW_WIDTH, GROUND_Y);
+    // 기사가 궁극기(slam_down)를 쓸 때 바닥이 빨강색으로 바뀌어요!
+    ctx.fillStyle = hiddenBoss.ultState === 'slam_down' ? '#ef4444' : '#38bdf8';
+    ctx.fillRect(0, GROUND_Y, VIEW_WIDTH, 16);
+    ctx.fillStyle = '#1e1b4b';
+    ctx.fillRect(0, GROUND_Y + 16, VIEW_WIDTH, VIEW_HEIGHT - GROUND_Y);
+    if (hiddenBoss.alive) drawCrystalKnight(hiddenBoss);
+    if (bossPortal) {
+      ctx.save();
+      ctx.translate(bossPortal.x + 30, bossPortal.y + 55);
+      ctx.rotate(frameCount * 0.08);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26, 48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 프리즘 성 내부 배경
+  if (inPrismCorridor) {
+    ctx.fillStyle = '#1e1b4b';
+    ctx.fillRect(0, 0, 3400, GROUND_Y);
+    for (let px = 80; px < 3400; px += 220) {
+      ctx.fillStyle = `hsl(${(px * 0.2 + frameCount) % 360}, 70%, 35%)`;
+      ctx.fillRect(px, 30, 36, GROUND_Y - 30);
+    }
+    ctx.fillStyle = '#be185d';
+    ctx.fillRect(0, GROUND_Y, 3400, 16);
+    ctx.fillStyle = '#090209';
+    ctx.fillRect(0, GROUND_Y + 16, 3400, VIEW_HEIGHT - GROUND_Y);
+  }
+
+  // 보석 많은 복도 (몬스터 30마리)
+  if (inWitchCorridor) {
+    ctx.fillStyle = '#1e1b4b';
+    ctx.fillRect(0, 0, 4600, GROUND_Y);
+    for (let gx = 60; gx < 4600; gx += 110) {
+      ctx.fillStyle = gx % 220 === 0 ? 'rgba(56, 189, 248, 0.45)' : 'rgba(236, 72, 153, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(gx, 120);
+      ctx.lineTo(gx + 16, 145);
+      ctx.lineTo(gx, 170);
+      ctx.lineTo(gx - 16, 145);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#a855f7';
+    ctx.fillRect(0, GROUND_Y, 4600, 16);
+    ctx.fillStyle = '#090209';
+    ctx.fillRect(0, GROUND_Y + 16, 4600, VIEW_HEIGHT - GROUND_Y);
+  }
+
+  // 마녀의 방 배경 + 마녀 + 5초 전 벽 + 포탈
+  if (inWitchRoom) {
+    ctx.fillStyle = '#1e052b';
+    ctx.fillRect(0, 0, VIEW_WIDTH, GROUND_Y);
+    ctx.fillStyle = '#9333ea';
+    ctx.fillRect(0, GROUND_Y, VIEW_WIDTH, 16);
+    ctx.fillStyle = '#090209';
+    ctx.fillRect(0, GROUND_Y + 16, VIEW_WIDTH, VIEW_HEIGHT - GROUND_Y);
+
+    // 5초 전 피난 벽!
+    if (witch.ultWarnTimer > 0) {
+      ctx.fillStyle = '#57534e';
+      ctx.fillRect(witchWall.x, witchWall.y, witchWall.width, witchWall.height);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(witchWall.x, witchWall.y, witchWall.width, witchWall.height);
+    }
+    if (witch.ultFlashTimer > 0) {
+      ctx.fillStyle = `rgba(168, 85, 247, ${witch.ultFlashTimer / 30})`;
+      ctx.fillRect(witchWall.x + witchWall.width, 0, VIEW_WIDTH, GROUND_Y);
+    }
+    if (witch.alive) drawWitch(witch);
+    for (const p of bossProjectiles) {
+      ctx.fillStyle = '#f472b6';
+      ctx.beginPath();
+      ctx.arc(p.x + 9, p.y + 9, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (bossPortal) {
+      ctx.save();
+      ctx.translate(bossPortal.x + 30, bossPortal.y + 55);
+      ctx.rotate(frameCount * 0.08);
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26, 48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 드래곤 복도 (화려한 우주 크리스탈 복도 + 몬스터 50마리)
+  if (inDragonCorridor) {
+    const corrGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+    corrGrad.addColorStop(0, '#020617');
+    corrGrad.addColorStop(0.5, '#1e1b4b');
+    corrGrad.addColorStop(1, '#4c1d95');
+    ctx.fillStyle = corrGrad;
+    ctx.fillRect(0, 0, 7000, GROUND_Y);
+
+    // 반짝이는 별과 화려한 크리스탈 기둥 + 떠다니는 보석들!
+    for (let cx = 70; cx < 7000; cx += 130) {
+      // 빛나는 크리스탈 기둥
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.fillRect(cx - 12, 20, 24, GROUND_Y - 20);
+
+      // 떠다니는 큰 보석
+      const bob = Math.sin(frameCount * 0.06 + cx) * 8;
+      ctx.fillStyle = cx % 260 === 0 ? 'rgba(56, 189, 248, 0.65)' : 'rgba(236, 72, 153, 0.65)';
+      ctx.beginPath();
+      ctx.moveTo(cx, 85 + bob);
+      ctx.lineTo(cx + 22, 130 + bob);
+      ctx.lineTo(cx, 175 + bob);
+      ctx.lineTo(cx - 22, 130 + bob);
+      ctx.closePath();
+      ctx.fill();
+
+      // 작은 별들
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(cx + 45, 50 + (cx % 70), 3, 3);
+      ctx.fillRect(cx - 40, 190 + (cx % 50), 3, 3);
+    }
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(0, GROUND_Y - 2, 7000, 3);
+    ctx.fillStyle = '#6366f1';
+    ctx.fillRect(0, GROUND_Y, 7000, 16);
+    ctx.fillStyle = '#020617';
+    ctx.fillRect(0, GROUND_Y + 16, 7000, VIEW_HEIGHT - GROUND_Y);
+  }
+
+  // 최종 보스: 우주 크리스탈 드래곤 방!
+  if (inDragonRoom) {
+    ctx.fillStyle = '#020617';
+    ctx.fillRect(0, 0, 1400, GROUND_Y);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(0, GROUND_Y, 1400, 16);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, GROUND_Y + 16, 1400, VIEW_HEIGHT - GROUND_Y);
+
+    if (dragon.ultState === 'rising') {
+      // 3초 전 방어막!
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.7)';
+      ctx.fillRect(dragonShield.x, dragonShield.y, dragonShield.width, dragonShield.height);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(dragonShield.x, dragonShield.y, dragonShield.width, dragonShield.height);
+    }
+    if (dragon.ultFlashTimer > 0) {
+      ctx.fillStyle = `rgba(56, 189, 248, ${dragon.ultFlashTimer / 30})`;
+      ctx.fillRect(dragonShield.x + dragonShield.width, 0, 1400, GROUND_Y);
+    }
+    if (dragon.alive) drawDragon(dragon);
+    for (const d of dragonDemons) {
+      if (d.alive) drawDemonKing(d);
+    }
+    for (const p of bossProjectiles) {
+      ctx.save();
+      ctx.fillStyle = '#ef4444';
+      ctx.shadowColor = '#f87171';
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(p.x + 12, p.y + 12, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fecaca';
+      ctx.beginPath();
+      ctx.arc(p.x + 12, p.y + 12, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (bossPortal) {
+      ctx.save();
+      ctx.translate(bossPortal.x + 30, bossPortal.y + 55);
+      ctx.rotate(frameCount * 0.08);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26, 48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 오른쪽 끝 고양이 집 / 마왕성 / 프리즘 성 / 문 그리기
+  if (inBossRoom || inHiddenBossRoom || inWitchRoom || inDragonRoom) {
+    // 보스방에서는 집을 그리지 않아요
+  } else if (inDragonCorridor) {
+    const dx = 7000 - 150;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(dx, GROUND_Y - 130, 90, 130);
+    const slide = dragonDoorOpenProgress * 42;
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(dx - slide, GROUND_Y - 130, 45, 130);
+    ctx.fillRect(dx + 45 + slide, GROUND_Y - 130, 45, 130);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(dragonDoorOpened ? '드래곤의 방 열림! ✨' : '몬스터 50마리를 잡으세요!', dx + 45, GROUND_Y - 142);
+  } else if (inWitchCorridor) {
+    const dx = 4600 - 150;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(dx, GROUND_Y - 130, 90, 130);
+    const slide = witchDoorOpenProgress * 42;
+    ctx.fillStyle = '#a855f7';
+    ctx.fillRect(dx - slide, GROUND_Y - 130, 45, 130);
+    ctx.fillRect(dx + 45 + slide, GROUND_Y - 130, 45, 130);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(witchDoorOpened ? '마녀의 방 열림! ✨' : '몬스터 30마리를 잡으세요!', dx + 45, GROUND_Y - 142);
+  } else if (inPrismCorridor) {
+    // 몬스터 20마리 다 잡으면 열리는 애니메이션 문!
+    const dx = 3400 - 150;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(dx, GROUND_Y - 130, 90, 130);
+    const slide = prismDoorOpenProgress * 42;
+    ctx.fillStyle = '#ec4899';
+    ctx.fillRect(dx - slide, GROUND_Y - 130, 45, 130);
+    ctx.fillRect(dx + 45 + slide, GROUND_Y - 130, 45, 130);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(prismDoorOpened ? '문 열림! ✨' : '몬스터를 다 잡으세요!', dx + 45, GROUND_Y - 142);
+  } else if (stage.isPrismCity) {
+    drawPrismCastle(stage.worldWidth - 300, GROUND_Y);
   } else if (inCastleCorridor) {
     // 복도 끝 마왕의 방 입구!
     const dx = 2800 - 150;
@@ -2068,7 +3064,21 @@ function draw() {
 
   // 빗방울 또는 불덩어리(큰 운석) 또는 회색 우주 운석/소행성 그리기
   for (const drop of raindrops) {
-    if (stage.isSpace) {
+    if (inDragonRoom) {
+      // 드래곤 방: 강렬한 빨간색 운석!
+      ctx.save();
+      ctx.fillStyle = '#ef4444';
+      ctx.shadowColor = '#f87171';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(drop.x + 12, drop.y + 12, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(drop.x + 12, drop.y + 12, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (stage.isSpace) {
       if (drop.isBig) {
         // 큰 회색 운석!
         ctx.fillStyle = '#94a3b8';
@@ -2203,8 +3213,8 @@ function draw() {
     ctx.restore();
   }
 
-  // 10스테이지 마왕성 복도 몬스터 그리기
-  if (inCastleCorridor) {
+  // 10스테이지 마왕성 복도 / 프리즘 성 / 보석 복도 / 드래곤 복도 몬스터 그리기
+  if (inCastleCorridor || inPrismCorridor || inWitchCorridor || inDragonCorridor) {
     for (const m of corridorMonsters) {
       if (!m.alive) continue;
       ctx.fillStyle = '#dc2626';
@@ -2262,9 +3272,10 @@ function draw() {
     ctx.fillText('🛡️ 무적 모드 (F2)', 24, 35);
   }
 
-  // 마왕성 안으로 들어갈 때 화면이 검은색으로 바뀌는 효과
-  if (enteringCastleTimer > 0) {
-    const fadeAlpha = Math.min(1, (90 - enteringCastleTimer) / 70);
+  // 마왕성 / 프리즘 성 안으로 들어갈 때 화면이 검은색으로 바뀌는 효과
+  if (enteringCastleTimer > 0 || enteringPrismTimer > 0) {
+    const t = enteringCastleTimer > 0 ? enteringCastleTimer : enteringPrismTimer;
+    const fadeAlpha = Math.min(1, (90 - t) / 70);
     ctx.fillStyle = `rgba(0, 0, 0, ${fadeAlpha})`;
     ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
   }
@@ -2275,41 +3286,48 @@ function draw() {
     ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
   }
 
-  // 마왕의 방 고양이 HP & 궁극기 & 전체공격 게이지 표시
-  if (inCastleCorridor || inBossRoom) {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+  // 마왕의 방 / 기사 방 / 마녀 방 / 드래곤 방 고양이 HP & 궁극기 & 전체공격 게이지 표시
+  if (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.beginPath();
-    ctx.roundRect(14, 90, 185, 32, 8);
+    ctx.roundRect(14, 90, 200, 34, 8);
     ctx.fill();
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(22, 114, 184, 6);
     ctx.fillStyle = ultCharge >= 10 ? '#fde047' : '#38bdf8';
-    ctx.font = 'bold 14px sans-serif';
+    ctx.fillRect(22, 114, 184 * (ultCharge / 10), 6);
+    ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText(
       ultCharge >= 10 ? '✨ 궁극기(K) 준비 완료!' : `✨ 궁극기(K): ${ultCharge} / 10`,
-      24,
-      111
+      22,
+      108
     );
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.beginPath();
-    ctx.roundRect(14, 128, 185, 32, 8);
+    ctx.roundRect(14, 130, 200, 34, 8);
     ctx.fill();
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(22, 154, 184, 6);
     ctx.fillStyle = superCharge >= 5 ? '#f472b6' : '#a855f7';
+    ctx.fillRect(22, 154, 184 * (superCharge / 5), 6);
     ctx.fillText(
       superCharge >= 5 ? '🌟 전체공격(H) 준비!' : `🌟 전체공격(H): ${superCharge} / 5`,
-      24,
-      149
+      22,
+      148
     );
   }
-  if (inBossRoom) {
+  if (inBossRoom || inHiddenBossRoom || inWitchRoom || inDragonRoom) {
     ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
     ctx.beginPath();
-    ctx.roundRect(14, 52, 150, 32, 8);
+    ctx.roundRect(14, 52, 180, 32, 8);
     ctx.fill();
     ctx.fillStyle = '#f87171';
     ctx.font = 'bold 14px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`❤️ 고양이 HP: ${playerHp} / ${DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp}`, 24, 73);
+    const maxHp = inDragonRoom ? 5000 : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+    ctx.fillText(`❤️ 고양이 HP: ${playerHp} / ${maxHp}`, 24, 73);
   }
 
   // 알림 메시지 (물에 닿았을 때)
@@ -2484,8 +3502,8 @@ function drawCat(c, isHell = false, isSpace = false) {
 
   ctx.restore();
 
-  // 마왕성 복도와 마왕의 방: 마법 고양이(스태프 + 마법사 모자) 모습!
-  if (inCastleCorridor || inBossRoom) {
+  // 마왕성 복도와 마왕의 방, 프리즘 시티 전체: 마법 고양이(스태프 + 마법사 모자) 모습!
+  if (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom || currentStage === 11) {
     // 마법사 모자
     ctx.save();
     ctx.translate(c.x + c.width / 2 + c.facing * 10, c.y + 2);
@@ -2656,6 +3674,358 @@ function drawUmbrella(x, y, scale = 1, angle = 0) {
   ctx.restore();
 }
 
+function drawDragon(b) {
+  const cx = b.x + b.width / 2;
+  const cy = b.y + b.height / 2;
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  const flap = Math.sin(frameCount * 0.14) * 0.28; // 날개짓 애니메이션
+  const neckBob = Math.sin(frameCount * 0.08) * 6; // 목 움직임 애니메이션
+
+  // 1. 양쪽 큰 날개 (어두운 검정-붉은 날개막 + 뼈대 + 날개짓!)
+  const wingMembraneGrad = ctx.createLinearGradient(0, -80, 0, 40);
+  wingMembraneGrad.addColorStop(0, '#1e1b4b');
+  wingMembraneGrad.addColorStop(0.5, '#7f1d1d');
+  wingMembraneGrad.addColorStop(1, '#dc2626');
+
+  // 왼쪽 날개 (회전)
+  ctx.save();
+  ctx.translate(-18, -15);
+  ctx.rotate(-flap);
+  ctx.fillStyle = wingMembraneGrad;
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-97, -60);
+  ctx.quadraticCurveTo(-77, -10, -90, 27);
+  ctx.quadraticCurveTo(-60, 10, -57, 43);
+  ctx.quadraticCurveTo(-32, 20, -27, 47);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#334155';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-90, 27);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-57, 43);
+  ctx.stroke();
+  ctx.restore();
+
+  // 오른쪽 날개 (회전)
+  ctx.save();
+  ctx.translate(18, -15);
+  ctx.rotate(flap);
+  ctx.fillStyle = wingMembraneGrad;
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(97, -60);
+  ctx.quadraticCurveTo(77, -10, 90, 27);
+  ctx.quadraticCurveTo(60, 10, 57, 43);
+  ctx.quadraticCurveTo(32, 20, 27, 47);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#334155';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(90, 27);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(57, 43);
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. 검정 가시 꼬리 & 끝 지느러미
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-22, 55);
+  ctx.quadraticCurveTo(-85, 65, -95, 20);
+  ctx.stroke();
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.moveTo(-95, 20);
+  ctx.lineTo(-108, 8);
+  ctx.lineTo(-86, 12);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. 검정 근육질 몸통 & 어두운 비늘 갑옷
+  const bodyGrad = ctx.createLinearGradient(-30, -20, 30, 65);
+  bodyGrad.addColorStop(0, '#334155');
+  bodyGrad.addColorStop(1, '#090d16');
+  ctx.fillStyle = bodyGrad;
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 24, 34, 42, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 배 비늘 (어두운 은빛)
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.ellipse(0, 26, 20, 36, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.5;
+  for (let sy = -2; sy <= 52; sy += 9) {
+    ctx.beginPath();
+    ctx.moveTo(-16, sy);
+    ctx.quadraticCurveTo(0, sy + 5, 16, sy);
+    ctx.stroke();
+  }
+
+  // 4. 네 다리 & 발톱
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-26, 48, 14, 34);
+  ctx.fillRect(12, 48, 14, 34);
+  ctx.fillStyle = '#e2e8f0';
+  for (const fx of [-28, -22, -16, 10, 16, 22]) {
+    ctx.beginPath();
+    ctx.moveTo(fx, 82);
+    ctx.lineTo(fx + 3, 89);
+    ctx.lineTo(fx + 6, 82);
+    ctx.fill();
+  }
+
+  // 5. S자로 굽은 검정 목 + 붉은 목 갈기
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 24;
+  ctx.beginPath();
+  ctx.moveTo(0, -10);
+  ctx.quadraticCurveTo(10 + neckBob * 0.5, -40, neckBob, -68);
+  ctx.stroke();
+
+  // 목 앞쪽 비늘
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(-2, -12);
+  ctx.quadraticCurveTo(6 + neckBob * 0.5, -40, -2 + neckBob, -66);
+  ctx.stroke();
+
+  // 목 뒤 붉은 가시 갈기
+  ctx.fillStyle = '#dc2626';
+  for (let my = -64; my <= -24; my += 10) {
+    ctx.beginPath();
+    ctx.moveTo(10 + neckBob * 0.5, my);
+    ctx.lineTo(26 + neckBob * 0.5, my - 5);
+    ctx.lineTo(12 + neckBob * 0.5, my + 6);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 6. 진짜 용 같은 각진 머리 & 턱 & 이빨 & 뿔 & 비늘!
+  ctx.save();
+  ctx.translate(neckBob, 0);
+
+  // 입에서 불을 뿜는 효과!
+  if (b.breathTimer > 50 || Math.floor(frameCount / 8) % 5 === 0) {
+    const flameLen = 50 + Math.sin(frameCount * 0.6) * 14;
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.8)';
+    ctx.beginPath();
+    ctx.moveTo(-24, -70);
+    ctx.lineTo(-24 - flameLen, -86);
+    ctx.lineTo(-24 - flameLen, -54);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
+    ctx.beginPath();
+    ctx.moveTo(-24, -70);
+    ctx.lineTo(-24 - flameLen * 0.65, -78);
+    ctx.lineTo(-24 - flameLen * 0.65, -62);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 위턱 & 각진 주둥이
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(8, -86);
+  ctx.lineTo(-42, -74);
+  ctx.lineTo(-38, -60);
+  ctx.lineTo(10, -64);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 아래턱
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.moveTo(6, -62);
+  ctx.lineTo(-34, -54);
+  ctx.lineTo(-30, -48);
+  ctx.lineTo(10, -54);
+  ctx.closePath();
+  ctx.fill();
+
+  // 날카로운 이빨
+  ctx.fillStyle = '#ffffff';
+  for (let tx = -34; tx <= -8; tx += 9) {
+    ctx.beginPath();
+    ctx.moveTo(tx, -61);
+    ctx.lineTo(tx + 3, -55);
+    ctx.lineTo(tx + 6, -61);
+    ctx.fill();
+  }
+
+  // 콧구멍
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.arc(-34, -70, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 뺨 가시 비늘 2개
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.moveTo(6, -74);
+  ctx.lineTo(22, -78);
+  ctx.lineTo(10, -68);
+  ctx.fill();
+
+  // 뒤로 굽은 쌍뿔
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(-2, -84);
+  ctx.quadraticCurveTo(10, -108, 22, -118);
+  ctx.moveTo(6, -82);
+  ctx.quadraticCurveTo(22, -102, 32, -110);
+  ctx.stroke();
+
+  // 사나운 붉은 눈
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.ellipse(-14, -74, 5.5, 3, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fde047';
+  ctx.fillRect(-15, -76, 2, 4);
+  ctx.restore();
+
+  // 마왕 4마리가 살아있을 때 드래곤 무적 보호막 표시
+  if (dragonDemons.some((d) => d.alive)) {
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -10, 105, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 체력바
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-75, -135, 150, 14);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(-73, -133, 146 * (b.hp / b.maxHp), 10);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`아르카디온 HP: ${b.hp}`, 0, -142);
+  ctx.restore();
+}
+
+function drawWitch(b) {
+  const cx = b.x + b.width / 2;
+  const cy = b.y + b.height / 2;
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // 마녀 망토 & 몸통
+  ctx.fillStyle = '#581c87';
+  ctx.beginPath();
+  ctx.moveTo(-34, 48);
+  ctx.lineTo(0, -30);
+  ctx.lineTo(34, 48);
+  ctx.closePath();
+  ctx.fill();
+
+  // 마녀 얼굴
+  ctx.fillStyle = '#e9d5ff';
+  ctx.beginPath();
+  ctx.arc(0, -34, 20, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 뾰족한 마녀 모자
+  ctx.fillStyle = '#3b0764';
+  ctx.beginPath();
+  ctx.ellipse(0, -48, 30, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-18, -48);
+  ctx.lineTo(0, -88);
+  ctx.lineTo(18, -48);
+  ctx.closePath();
+  ctx.fill();
+
+  // 체력바
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-55, -104, 110, 12);
+  ctx.fillStyle = '#ec4899';
+  ctx.fillRect(-53, -102, 106 * (b.hp / b.maxHp), 8);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`마녀 HP: ${b.hp}`, 0, -110);
+  ctx.restore();
+}
+
+function drawCrystalKnight(b) {
+  const cx = b.x + b.width / 2;
+  const cy = b.y + b.height / 2;
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // 크리스탈 갑옷 몸통
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.roundRect(-28, -24, 56, 76, 12);
+  ctx.fill();
+  // 투구
+  ctx.fillStyle = '#7dd3fc';
+  ctx.beginPath();
+  ctx.arc(0, -36, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-12, -40, 24, 6);
+
+  // 크리스탈 검 (궁극기 시 바닥에 꽂았다가 다시 올리는 모션!)
+  ctx.save();
+  const swordAngle = b.ultState === 'slam_down' ? 2.8 : b.ultState === 'slam_up' ? -0.4 : 0.3;
+  ctx.translate(-32, 0);
+  ctx.rotate(swordAngle);
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(-5, -55, 10, 65);
+  ctx.restore();
+
+  // 방어 중이면 크리스탈 방패 표시
+  if (b.guarding) {
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 체력바
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-50, -82, 100, 12);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(-48, -80, 96 * (b.hp / b.maxHp), 8);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`크리스탈 기사 HP: ${b.hp}`, 0, -88);
+  ctx.restore();
+}
+
 function drawDemonKing(b) {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
@@ -2796,6 +4166,44 @@ function drawDemonCastle(x, groundY) {
   ctx.font = 'bold 18px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('마왕성 🏰😈', x + 95, groundY - 285);
+}
+
+function drawPrismCastle(x, groundY) {
+  // 마왕성보다 훨씬 거대한 프리즘 성!
+  ctx.fillStyle = '#312e81';
+  ctx.fillRect(x, groundY - 230, 260, 230);
+
+  // 높은 무지개 크리스탈 탑 2개
+  ctx.fillStyle = '#ec4899';
+  ctx.fillRect(x - 20, groundY - 290, 54, 290);
+  ctx.fillRect(x + 226, groundY - 290, 54, 290);
+
+  // 뾰족한 프리즘 지붕들
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.moveTo(x - 30, groundY - 290);
+  ctx.lineTo(x + 7, groundY - 360);
+  ctx.lineTo(x + 44, groundY - 290);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(x + 216, groundY - 290);
+  ctx.lineTo(x + 253, groundY - 360);
+  ctx.lineTo(x + 290, groundY - 290);
+  ctx.closePath();
+  ctx.fill();
+
+  // 거대한 성문
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.roundRect(x + 90, groundY - 120, 80, 120, [40, 40, 0, 0]);
+  ctx.fill();
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('프리즘 성 🌈🏰', x + 130, groundY - 375);
 }
 
 function gameLoop() {
