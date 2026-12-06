@@ -1494,7 +1494,7 @@ function update() {
     if (!shelteredByTree && !godMode && invincibleTimer === 0 && isColliding(cat, drop, 6)) {
       playSplashSound();
       if (inDragonRoom) {
-        playerHp -= Math.round(1000 * diff.bossDmgMul); // 난이도별 운석 데미지!
+        playerHp -= Math.round(50 * diff.bossDmgMul); // 난이도별 운석 데미지 (기본 50)!
         raindrops.splice(i, 1);
         if (playerHp <= 0) {
           triggerRestart('☄️ 드래곤 방 운석에 쓰러졌어요! 처음부터 다시!');
