@@ -39,11 +39,11 @@ const JUMP_FORCE = -15.5; // 점프력을 더 높였어요
 
 // 난이도 5단계 설정 (난이도에 따라 고양이 체력, 고양이 데미지, 마왕 데미지도 바뀌어요!)
 const DIFFICULTY_SETTINGS = {
-  1: { name: '1단계 (아주 쉬움)', rainSpeedMul: 0.65, rainRateMul: 0.55, lightningMul: 0.6, playerMaxHp: 70, dragonMaxHp: 5000, playerDmgMul: 1.5, bossDmgMul: 0.7 },
-  2: { name: '2단계 (쉬움)', rainSpeedMul: 0.8, rainRateMul: 0.75, lightningMul: 0.75, playerMaxHp: 60, dragonMaxHp: 4500, playerDmgMul: 1.25, bossDmgMul: 0.85 },
-  3: { name: '3단계 (보통)', rainSpeedMul: 0.95, rainRateMul: 0.9, lightningMul: 0.9, playerMaxHp: 50, dragonMaxHp: 4000, playerDmgMul: 1.0, bossDmgMul: 1.0 },
-  4: { name: '4단계 (어려움)', rainSpeedMul: 1.1, rainRateMul: 1.1, lightningMul: 1.05, playerMaxHp: 40, dragonMaxHp: 3500, playerDmgMul: 0.85, bossDmgMul: 1.25 },
-  5: { name: '5단계 (아주 어려움)', rainSpeedMul: 1.25, rainRateMul: 1.35, lightningMul: 1.25, playerMaxHp: 30, dragonMaxHp: 3000, playerDmgMul: 0.7, bossDmgMul: 1.5 },
+  1: { name: '1단계 (아주 쉬움)', rainSpeedMul: 0.65, rainRateMul: 0.55, lightningMul: 0.6, playerMaxHp: 70, dragonMaxHp: 5000, dragonBossHp: 100000, playerDmgMul: 1.5, bossDmgMul: 0.7 },
+  2: { name: '2단계 (쉬움)', rainSpeedMul: 0.8, rainRateMul: 0.75, lightningMul: 0.75, playerMaxHp: 60, dragonMaxHp: 4500, dragonBossHp: 150000, playerDmgMul: 1.25, bossDmgMul: 0.85 },
+  3: { name: '3단계 (보통)', rainSpeedMul: 0.95, rainRateMul: 0.9, lightningMul: 0.9, playerMaxHp: 50, dragonMaxHp: 4000, dragonBossHp: 200000, playerDmgMul: 1.0, bossDmgMul: 1.0 },
+  4: { name: '4단계 (어려움)', rainSpeedMul: 1.1, rainRateMul: 1.1, lightningMul: 1.05, playerMaxHp: 40, dragonMaxHp: 3500, dragonBossHp: 300000, playerDmgMul: 0.85, bossDmgMul: 1.25 },
+  5: { name: '5단계 (아주 어려움)', rainSpeedMul: 1.25, rainRateMul: 1.35, lightningMul: 1.25, playerMaxHp: 30, dragonMaxHp: 3000, dragonBossHp: 500000, playerDmgMul: 0.7, bossDmgMul: 1.5 },
 };
 
 // 스테이지 3개 설정
@@ -1156,8 +1156,8 @@ function resetCatAndHazards() {
     width: 140,
     height: 170,
     vx: 2.5,
-    hp: 1000000,
-    maxHp: 1000000,
+    hp: DIFFICULTY_SETTINGS[selectedDifficulty].dragonBossHp,
+    maxHp: DIFFICULTY_SETTINGS[selectedDifficulty].dragonBossHp,
     alive: true,
     breathTimer: 70,
     meleeCooldown: 60,
@@ -1641,8 +1641,8 @@ function update() {
     width: 140,
     height: 170,
     vx: 2.5,
-    hp: 1000000,
-    maxHp: 1000000,
+    hp: DIFFICULTY_SETTINGS[selectedDifficulty].dragonBossHp,
+    maxHp: DIFFICULTY_SETTINGS[selectedDifficulty].dragonBossHp,
     alive: true,
     breathTimer: 70,
     meleeCooldown: 60,
