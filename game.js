@@ -1313,8 +1313,9 @@ function update() {
     }
   }
 
-  // 1. 고양이 좌우 이동 (7, 8스테이지 우주에서는 조금 더 천천히 움직여요)
-  const moveSpeed = stage.isSpace ? cat.speed * 0.8 : cat.speed;
+  // 1. 고양이 좌우 이동 (7, 8스테이지 우주에서는 조금 더 천천히, 무적 아이템을 먹으면 살짝 빨라져요!)
+  let moveSpeed = stage.isSpace ? cat.speed * 0.8 : cat.speed;
+  if (invincibleTimer > 0) moveSpeed *= 1.25;
   if (keys.left) {
     cat.vx = -moveSpeed;
     cat.facing = -1;
