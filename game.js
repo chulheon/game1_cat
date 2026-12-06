@@ -16,7 +16,8 @@ const screenTimeout = document.getElementById('screen-timeout');
 const clearTitle = document.getElementById('clear-title');
 const clearDesc = document.getElementById('clear-desc');
 
-const diffButtons = document.querySelectorAll('.diff-btn');
+const diffButtons = document.querySelectorAll('.diff-btn[data-diff]');
+const btnEasyMode = document.getElementById('btn-easy-mode');
 const stageSelectButtons = document.querySelectorAll('.stage-select-btn');
 const btnStart = document.getElementById('btn-start');
 const btnCloseStageSelect = document.getElementById('btn-close-stage-select');
@@ -223,6 +224,9 @@ let timeLeftSeconds = 300; // 5분 (300초)
 let invincibleTimer = 0; // 우산/갑옷 무적 시간 (5초 = 300프레임)
 let godMode = false; // F2 테스트용 무적 모드
 let oneShotMode = false; // F4 테스트용 데미지 10000000 모드
+let easyMode = false; // 이지 모드 (10방 맞으면 처음부터, 나무/바위 증가, 무적아이템 2개)
+let stageLives = 10;
+let hitCooldown = 0; // 이지 모드 피격 후 잠깐 무적 (아이템 효과 없음)
 
 // 키보드 입력 상태
 const keys = {
@@ -345,7 +349,7 @@ let healItem = null; // 회복 아이템
 let bossUltWarnTimer = 0; // 마왕 전체 공격 경고 타이머 (2초)
 let bossUltFlashTimer = 0; // 마왕 전체 공격 번쩍임
 const bossWall = { x: 240, y: GROUND_Y - 110, width: 34, height: 110 }; // 전체 공격을 막아주는 벽!
-let umbrellaItem = null;
+let umbrellaItems = []; // 무적 아이템 목록 (일반 1개, 이지 모드 2개)
 let flyingUmbrella = null;
 
 // --- 소리 만들기 (Web Audio API) ---
@@ -611,6 +615,12 @@ diffButtons.forEach((btn) => {
     btn.classList.add('active');
     selectedDifficulty = Number(btn.dataset.diff);
   });
+});
+
+btnEasyMode.addEventListener('click', () => {
+  easyMode = !easyMode;
+  btnEasyMode.classList.toggle('active', easyMode);
+  btnEasyMode.textContent = easyMode ? '🌱 이지 모드: 켜짐 (목숨 10 / 아이템 2개)' : '🌱 이지 모드: 꺼짐';
 });
 
 // 버튼 이벤트
@@ -1002,6 +1012,7 @@ bindTapButton('touch-f3', 'F3');
 function startStage(stageNum) {
   gameState = 'playing';
   timeLeftSeconds = 300; // 스테이지를 시작할 때마다 5분 타이머 초기화!
+  stageLives = 10;
   blackHoleTimer = STAGE_CONFIGS[stageNum].blackHoleInterval || 7200; // 스테이지별 블랙홀 간격!
   inCastleCorridor = false;
   inBossRoom = false;
@@ -1046,7 +1057,7 @@ function generateRandomPuddles(stage) {
 function generateTrees(stage) {
   trees = [];
   if (stage.isSpace || stage.noHazards) return; // 우주, 마왕성 스테이지는 나무/바위가 없어요!
-  const count = currentStage === 1 ? 3 : 4;
+  const count = easyMode ? 7 : currentStage === 1 ? 3 : 4; // 이지 모드는 나무/바위가 7개!
   const step = (stage.worldWidth - 500) / count;
   for (let i = 0; i < count; i++) {
     const tx = 260 + i * step + Math.random() * 110;
@@ -1074,20 +1085,22 @@ function generateClouds(stage) {
 }
 
 function generateUmbrellaItem(stage) {
+  umbrellaItems = [];
   if (stage.noHazards) {
-    umbrellaItem = null; // 장애물이 없는 10스테이지는 무적 아이템도 없어요!
-    return;
+    return; // 장애물이 없는 10스테이지는 무적 아이템도 없어요!
   }
-  // 스테이지 중간쯤(35% ~ 65%)에 랜덤으로 1개 생성
-  const minX = stage.worldWidth * 0.35;
-  const maxX = stage.worldWidth * 0.65;
-  umbrellaItem = {
-    x: minX + Math.random() * (maxX - minX),
-    y: GROUND_Y - 120 - Math.random() * 40,
-    width: 34,
-    height: 34,
-    collected: false,
-  };
+  const count = easyMode ? 2 : 1; // 이지 모드는 무적 아이템 2개!
+  for (let i = 0; i < count; i++) {
+    const minX = stage.worldWidth * (count === 2 ? (i === 0 ? 0.25 : 0.6) : 0.35);
+    const maxX = stage.worldWidth * (count === 2 ? (i === 0 ? 0.45 : 0.8) : 0.65);
+    umbrellaItems.push({
+      x: minX + Math.random() * (maxX - minX),
+      y: GROUND_Y - 120 - Math.random() * 40,
+      width: 34,
+      height: 34,
+      collected: false,
+    });
+  }
 }
 
 function generateCorridorMonsters(stage) {
@@ -1203,6 +1216,7 @@ function resetCatAndHazards() {
   bossUltFlashTimer = 0;
   invincibleTimer = 0;
   flyingUmbrella = null;
+  hitCooldown = 0;
   generateRandomPuddles(STAGE_CONFIGS[currentStage]);
   generateTrees(STAGE_CONFIGS[currentStage]);
   generateClouds(STAGE_CONFIGS[currentStage]);
@@ -1211,6 +1225,17 @@ function resetCatAndHazards() {
 }
 
 function triggerRestart(reason) {
+  if (easyMode && !inBossRoom && !inHiddenBossRoom && !inWitchRoom && !inDragonRoom) {
+    if (hitCooldown > 0) return;
+    stageLives--;
+    if (stageLives > 0) {
+      hitCooldown = 60; // 아이템 무적 대신 피격 쿨타임만 적용!
+      alertMessage = `🌱 이지 모드! 남은 목숨: ${stageLives} / 10`;
+      alertTimer = 75;
+      return;
+    }
+    stageLives = 10;
+  }
   alertMessage = reason;
   alertTimer = 75;
   resetCatAndHazards();
@@ -1265,6 +1290,7 @@ function update() {
 
   frameCount++;
   if (alertTimer > 0) alertTimer--;
+  if (hitCooldown > 0) hitCooldown--;
   if (slashTimer > 0) slashTimer--;
   if (playerSuperFlashTimer > 0) playerSuperFlashTimer--;
   if (invincibleTimer > 0) {
@@ -1290,6 +1316,7 @@ function update() {
     flyingUmbrella.life--;
     if (flyingUmbrella.life <= 0) {
       flyingUmbrella = null;
+  hitCooldown = 0;
     }
   }
 
@@ -1536,16 +1563,18 @@ function update() {
   }
 
   // 우산 / 철 갑옷 / 목성 아이템 먹기 확인
-  if (umbrellaItem && !umbrellaItem.collected && isColliding(cat, umbrellaItem, 2)) {
-    umbrellaItem.collected = true;
-    invincibleTimer = 300; // 5초 동안 무적! (60프레임 * 5초)
-    playStarSound();
-    alertMessage = stage.isSpace
-      ? '🪐 목성 고리! 5초 동안 무적이에요!'
-      : stage.isHell
-        ? '🛡️ 철 고양이 갑옷! 5초 동안 무적이에요!'
-        : '☂️ 우산 획득! 5초 동안 무적이에요!';
-    alertTimer = 90;
+  for (const item of umbrellaItems) {
+    if (!item.collected && isColliding(cat, item, 2)) {
+      item.collected = true;
+      invincibleTimer = 300; // 5초 동안 무적! (60프레임 * 5초)
+      playStarSound();
+      alertMessage = stage.isSpace
+        ? '🪐 목성 고리! 5초 동안 무적이에요!'
+        : stage.isHell
+          ? '🛡️ 철 고양이 갑옷! 5초 동안 무적이에요!'
+          : '☂️ 우산 획득! 5초 동안 무적이에요!';
+      alertTimer = 90;
+    }
   }
 
   // 3. 물웅덩이 / 용암 웅덩이 / 우주괴물 충돌 확인
@@ -3194,14 +3223,16 @@ function draw() {
   }
 
   // 우산 / 철 고양이 갑옷 / 목성 아이템 그리기
-  if (umbrellaItem && !umbrellaItem.collected) {
-    const bobY = Math.sin(frameCount * 0.1) * 6;
-    if (stage.isSpace) {
-      drawJupiterItem(umbrellaItem.x + 17, umbrellaItem.y + 17 + bobY);
-    } else if (stage.isHell) {
-      drawArmorItem(umbrellaItem.x + 17, umbrellaItem.y + 17 + bobY);
-    } else {
-      drawUmbrella(umbrellaItem.x + 17, umbrellaItem.y + 17 + bobY, 1, 0);
+  for (const item of umbrellaItems) {
+    if (!item.collected) {
+      const bobY = Math.sin(frameCount * 0.1) * 6;
+      if (stage.isSpace) {
+        drawJupiterItem(item.x + 17, item.y + 17 + bobY);
+      } else if (stage.isHell) {
+        drawArmorItem(item.x + 17, item.y + 17 + bobY);
+      } else {
+        drawUmbrella(item.x + 17, item.y + 17 + bobY, 1, 0);
+      }
     }
   }
 
@@ -3355,6 +3386,18 @@ function draw() {
     ctx.textAlign = 'left';
     const maxHp = inDragonRoom ? 5000 : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
     ctx.fillText(`❤️ 고양이 HP: ${playerHp} / ${maxHp}`, 24, 73);
+  }
+
+  // 이지 모드 목숨 표시
+  if (easyMode && !inBossRoom && !inHiddenBossRoom && !inWitchRoom && !inDragonRoom) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.beginPath();
+    ctx.roundRect(14, godMode ? 52 : 14, 175, 32, 8);
+    ctx.fill();
+    ctx.fillStyle = '#4ade80';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`🌱 이지 목숨: ${stageLives} / 10`, 24, godMode ? 73 : 35);
   }
 
   // 알림 메시지 (물에 닿았을 때)
