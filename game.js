@@ -726,6 +726,7 @@ btnHome.addEventListener('click', () => {
   screenEnding.classList.add('hidden');
   screenTimeout.classList.add('hidden');
   btnHiddenBoss.classList.remove('hidden');
+  btnHiddenBoss.textContent = '히든보스 잡기 🌈';
   btnEnding.classList.add('hidden');
 });
 
@@ -787,8 +788,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'F6') {
     e.preventDefault();
     if (gameState === 'playing' && inDragonRoom && dragon.alive) {
-      dragon.hp = 100;
-      alertMessage = '🐉 F6: 드래곤 체력이 100이 되었어요!';
+      dragon.hp = 10000;
+      alertMessage = '🐉 F6: 드래곤 체력이 10000이 되었어요!';
       alertTimer = 90;
     }
     return;
@@ -812,7 +813,7 @@ window.addEventListener('keydown', (e) => {
     if (gameState === 'playing' && (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom) && ultCharge >= 10) {
       ultCharge = 0;
       slashTimer = 18;
-      const maxHp = inDragonRoom ? 5000 : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+      const maxHp = inDragonRoom ? Math.round(5000 * (DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp / 50)) : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
       const healAmtK = inDragonRoom ? 5000 : inWitchRoom ? 800 : currentStage === 11 ? 80 : 10;
       playerHp = Math.min(maxHp, playerHp + healAmtK); // 마녀 방에서는 800, 프리즘 시티에서는 80, 그 외엔 10 회복!
       playStarSound();
@@ -831,7 +832,7 @@ window.addEventListener('keydown', (e) => {
     if (gameState === 'playing' && (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom) && superCharge >= 5) {
       superCharge = 0;
       playerSuperFlashTimer = 25;
-      const maxHp = inDragonRoom ? 5000 : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+      const maxHp = inDragonRoom ? Math.round(5000 * (DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp / 50)) : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
       const healAmtH = inDragonRoom ? 5000 : inWitchRoom ? 800 : currentStage === 11 ? 80 : 20;
       playerHp = Math.min(maxHp, playerHp + healAmtH);
       playClearSound();
@@ -839,10 +840,11 @@ window.addEventListener('keydown', (e) => {
         for (const m of corridorMonsters) m.alive = false;
       }
       if (inDragonRoom && dragon.alive) {
-        dragon.hp = Math.max(0, dragon.hp - 1500);
+        const superDmg = oneShotMode ? 10000000 : Math.max(1, Math.round(1500 * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+        dragon.hp = Math.max(0, dragon.hp - superDmg);
         for (const d of dragonDemons) {
           if (d.alive) {
-            d.hp = Math.max(0, d.hp - 1500);
+            d.hp = Math.max(0, d.hp - superDmg);
             if (d.hp <= 0) d.alive = false;
           }
         }
@@ -1015,6 +1017,7 @@ function startStage(stageNum) {
   screenEnding.classList.add('hidden');
   screenTimeout.classList.add('hidden');
   btnHiddenBoss.classList.remove('hidden');
+  btnHiddenBoss.textContent = '히든보스 잡기 🌈';
   btnEnding.classList.add('hidden');
 
   resetCatAndHazards();
@@ -1457,7 +1460,7 @@ function update() {
     if (!shelteredByTree && !godMode && invincibleTimer === 0 && isColliding(cat, drop, 6)) {
       playSplashSound();
       if (inDragonRoom) {
-        playerHp -= 1000; // 드래곤 방 운석 데미지 1000!
+        playerHp -= Math.round(1000 * diff.bossDmgMul); // 난이도별 운석 데미지!
         raindrops.splice(i, 1);
         if (playerHp <= 0) {
           triggerRestart('☄️ 드래곤 방 운석에 쓰러졌어요! 처음부터 다시!');
@@ -1834,7 +1837,7 @@ function update() {
       for (const d of dragonDemons) {
         if (d.alive && isColliding(p, d, 0)) {
           hit = true;
-          const dDmg = oneShotMode ? 10000000 : p.isUlt ? 1000 : 100;
+          const dDmg = oneShotMode ? 10000000 : Math.max(1, Math.round((p.isUlt ? 1000 : 100) * diff.playerDmgMul));
           d.hp = Math.max(0, d.hp - dDmg);
           if (d.hp <= 0) d.alive = false;
           if (!p.isUlt && ultCharge < 10) ultCharge++;
@@ -1846,7 +1849,7 @@ function update() {
       const demonsAlive = dragonDemons.some((d) => d.alive);
       if (!hit && !demonsAlive && isColliding(p, dragon, 0)) {
         hit = true;
-        const dmg = oneShotMode ? 10000000 : p.isUlt ? 1000 : 100;
+        const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round((p.isUlt ? 1000 : 100) * diff.playerDmgMul));
         dragon.hp = Math.max(0, dragon.hp - dmg);
         if (!p.isUlt && ultCharge < 10) ultCharge++;
         if (p.isUlt && superCharge < 5) superCharge++;
@@ -2214,11 +2217,12 @@ function update() {
     if (witch.ultFlashTimer > 0) witch.ultFlashTimer--;
   }
 
-  // 마녀의 방 포탈 -> 다시 하기 / 히든보스 잡기 선택 화면!
+  // 마녀의 방 포탈 -> 다시 하기 / 최종보스 잡기 선택 화면!
   if (inWitchRoom && bossPortal && isColliding(cat, bossPortal, 4)) {
     stopBgm();
     playClearSound();
     afterWitch = true;
+    btnHiddenBoss.textContent = '최종보스 잡기 🐉';
     gameState = 'victory';
     screenVictory.classList.remove('hidden');
     return;
@@ -2240,29 +2244,51 @@ function update() {
 
   // 최종 보스: 우주 크리스탈 드래곤 업데이트!
   if (inDragonRoom && dragon.alive) {
-    // 기본적으로 운석이 계속 내려요 (데미지 1000)
-    if (frameCount % 22 === 0) {
-      raindrops.push({
-        x: cameraX + Math.random() * VIEW_WIDTH,
-        y: -30,
-        width: 24,
-        height: 24,
-        speed: 6.5 + Math.random() * 2,
-        isBig: false,
-      });
+    // 기본적으로 운석이 계속 내려요 (수량 증가!)
+    if (frameCount % 16 === 0) {
+      for (let m = 0; m < 2; m++) {
+        raindrops.push({
+          x: cameraX + Math.random() * VIEW_WIDTH,
+          y: -30 - m * 25,
+          width: 24,
+          height: 24,
+          speed: 6.5 + Math.random() * 2,
+          isBig: false,
+        });
+      }
     }
 
-    // 체력 100 이하일 때 마왕 4마리 소환 + 10초 뒤부터 초당 10 회복!
-    if (dragon.hp <= 100 && !dragon.demonsSummoned) {
+    // 체력 10000 이하일 때 마왕 4마리 소환 + 10초 뒤부터 초당 10 회복!
+    if (dragon.hp <= 10000 && !dragon.demonsSummoned) {
       dragon.demonsSummoned = true;
       for (let d = 0; d < 4; d++) {
-        dragonDemons.push({ x: 500 + d * 180, y: GROUND_Y - 110, width: 70, height: 100, hp: 500, maxHp: 500, alive: true });
+        dragonDemons.push({ x: 500 + d * 180, y: GROUND_Y - 110, width: 70, height: 100, vx: d % 2 === 0 ? 1.8 : -1.8, hp: 1000, maxHp: 1000, alive: true, attackTimer: 30 + d * 15 });
       }
       dragon.demonHealDelay = 600; // 10초(600프레임) 뒤부터 회복 시작
       alertMessage = '😈 드래곤이 마왕 4마리를 소환했어요!';
       alertTimer = 120;
     }
     if (dragon.demonsSummoned && dragonDemons.some((d) => d.alive)) {
+      for (const d of dragonDemons) {
+        if (!d.alive) continue;
+        d.x += d.vx;
+        if (d.x < 380 || d.x > 1240) d.vx *= -1;
+        d.attackTimer--;
+        if (d.attackTimer <= 0) {
+          d.attackTimer = 65;
+          const dx = cat.x + cat.width / 2 - (d.x + d.width / 2);
+          const dy = cat.y + cat.height / 2 - (d.y + d.height / 2);
+          const dist = Math.hypot(dx, dy) || 1;
+          bossProjectiles.push({
+            x: d.x + d.width / 2,
+            y: d.y + d.height / 2,
+            vx: (dx / dist) * 4.8,
+            vy: (dy / dist) * 4.8,
+            width: 16,
+            height: 16,
+          });
+        }
+      }
       if (dragon.demonHealDelay > 0) {
         dragon.demonHealDelay--;
       } else if (frameCount % 60 === 0) {
@@ -2351,7 +2377,7 @@ function update() {
       if (inDragonCorridor) {
         inDragonCorridor = false;
         inDragonRoom = true;
-        playerHp = 5000;
+        playerHp = Math.round(5000 * (DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp / 50));
         bossProjectiles = [];
         raindrops = [];
         cat.x = 80;
@@ -3572,6 +3598,17 @@ function drawCat(c, isHell = false, isSpace = false) {
   if (!isHell && !isSpace && invincibleTimer > 0) {
     drawUmbrella(c.x + c.width / 2, c.y - 14, 0.95, 0);
   }
+
+  // 무적 시간 게이지 바 (고양이 머리 위)
+  if (invincibleTimer > 0) {
+    const barW = 54;
+    const barX = c.x + c.width / 2 - barW / 2;
+    const barY = !isHell && !isSpace ? c.y - 46 : c.y - 38;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fillRect(barX - 2, barY - 2, barW + 4, 10);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(barX, barY, barW * (invincibleTimer / 300), 6);
+  }
 }
 
 function drawJupiterItem(x, y, angle = 0) {
@@ -4169,16 +4206,32 @@ function drawDemonCastle(x, groundY) {
 }
 
 function drawPrismCastle(x, groundY) {
-  // 마왕성보다 훨씬 거대한 프리즘 성!
-  ctx.fillStyle = '#312e81';
+  // 화려한 무지개 크리스탈 그라데이션 성벽!
+  const wallGrad = ctx.createLinearGradient(x, groundY - 240, x + 260, groundY);
+  wallGrad.addColorStop(0, '#4f46e5');
+  wallGrad.addColorStop(0.5, '#7c3aed');
+  wallGrad.addColorStop(1, '#be185d');
+  ctx.fillStyle = wallGrad;
+  ctx.strokeStyle = '#7dd3fc';
+  ctx.lineWidth = 3;
   ctx.fillRect(x, groundY - 230, 260, 230);
+  ctx.strokeRect(x, groundY - 230, 260, 230);
 
-  // 높은 무지개 크리스탈 탑 2개
+  // 가운데 높은 크리스탈 중앙탑
+  ctx.fillStyle = '#6366f1';
+  ctx.fillRect(x + 85, groundY - 310, 90, 80);
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.moveTo(x + 75, groundY - 310);
+  ctx.lineTo(x + 130, groundY - 395);
+  ctx.lineTo(x + 185, groundY - 310);
+  ctx.closePath();
+  ctx.fill();
+
+  // 양쪽 무지개 크리스탈 탑 2개
   ctx.fillStyle = '#ec4899';
   ctx.fillRect(x - 20, groundY - 290, 54, 290);
   ctx.fillRect(x + 226, groundY - 290, 54, 290);
-
-  // 뾰족한 프리즘 지붕들
   ctx.fillStyle = '#38bdf8';
   ctx.beginPath();
   ctx.moveTo(x - 30, groundY - 290);
@@ -4186,7 +4239,6 @@ function drawPrismCastle(x, groundY) {
   ctx.lineTo(x + 44, groundY - 290);
   ctx.closePath();
   ctx.fill();
-
   ctx.beginPath();
   ctx.moveTo(x + 216, groundY - 290);
   ctx.lineTo(x + 253, groundY - 360);
@@ -4194,16 +4246,30 @@ function drawPrismCastle(x, groundY) {
   ctx.closePath();
   ctx.fill();
 
-  // 거대한 성문
+  // 빛나는 보석 창문들
+  ctx.fillStyle = '#fde047';
+  for (const wx of [x + 40, x + 200]) {
+    ctx.beginPath();
+    ctx.moveTo(wx, groundY - 190);
+    ctx.lineTo(wx + 14, groundY - 165);
+    ctx.lineTo(wx, groundY - 140);
+    ctx.lineTo(wx - 14, groundY - 165);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 거대한 아치 성문
   ctx.fillStyle = '#0f172a';
   ctx.beginPath();
   ctx.roundRect(x + 90, groundY - 120, 80, 120, [40, 40, 0, 0]);
   ctx.fill();
+  ctx.strokeStyle = '#fde047';
+  ctx.stroke();
 
   ctx.fillStyle = '#fde047';
   ctx.font = 'bold 20px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('프리즘 성 🌈🏰', x + 130, groundY - 375);
+  ctx.fillText('프리즘 성 🌈🏰', x + 130, groundY - 405);
 }
 
 function gameLoop() {
