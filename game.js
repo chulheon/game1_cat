@@ -4272,15 +4272,24 @@ function drawPrismCastle(x, groundY) {
   ctx.fillText('프리즘 성 🌈🏰', x + 130, groundY - 405);
 }
 
-function gameLoop() {
-  try {
-    update();
-    draw();
-  } catch (err) {
-    console.error('게임 실행 중 오류:', err);
+let lastFrameTime = 0;
+const FRAME_INTERVAL = 1000 / 60; // 60fps 고정 (120Hz/144Hz 모니터에서도 빨라지지 않아요!)
+
+function gameLoop(timestamp) {
+  if (!lastFrameTime) lastFrameTime = timestamp;
+  const elapsed = timestamp - lastFrameTime;
+
+  if (elapsed >= FRAME_INTERVAL) {
+    lastFrameTime = timestamp - (elapsed % FRAME_INTERVAL);
+    try {
+      update();
+      draw();
+    } catch (err) {
+      console.error('게임 실행 중 오류:', err);
+    }
   }
   requestAnimationFrame(gameLoop);
 }
 
 // 게임 루프 시작
-gameLoop();
+requestAnimationFrame(gameLoop);
