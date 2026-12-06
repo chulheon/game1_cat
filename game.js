@@ -39,11 +39,11 @@ const JUMP_FORCE = -15.5; // 점프력을 더 높였어요
 
 // 난이도 5단계 설정 (난이도에 따라 고양이 체력, 고양이 데미지, 마왕 데미지도 바뀌어요!)
 const DIFFICULTY_SETTINGS = {
-  1: { name: '1단계 (아주 쉬움)', rainSpeedMul: 0.65, rainRateMul: 0.55, lightningMul: 0.6, playerMaxHp: 70, playerDmgMul: 1.5, bossDmgMul: 0.7 },
-  2: { name: '2단계 (쉬움)', rainSpeedMul: 0.8, rainRateMul: 0.75, lightningMul: 0.75, playerMaxHp: 60, playerDmgMul: 1.25, bossDmgMul: 0.85 },
-  3: { name: '3단계 (보통)', rainSpeedMul: 0.95, rainRateMul: 0.9, lightningMul: 0.9, playerMaxHp: 50, playerDmgMul: 1.0, bossDmgMul: 1.0 },
-  4: { name: '4단계 (어려움)', rainSpeedMul: 1.1, rainRateMul: 1.1, lightningMul: 1.05, playerMaxHp: 40, playerDmgMul: 0.85, bossDmgMul: 1.25 },
-  5: { name: '5단계 (아주 어려움)', rainSpeedMul: 1.25, rainRateMul: 1.35, lightningMul: 1.25, playerMaxHp: 30, playerDmgMul: 0.7, bossDmgMul: 1.5 },
+  1: { name: '1단계 (아주 쉬움)', rainSpeedMul: 0.65, rainRateMul: 0.55, lightningMul: 0.6, playerMaxHp: 70, dragonMaxHp: 5000, playerDmgMul: 1.5, bossDmgMul: 0.7 },
+  2: { name: '2단계 (쉬움)', rainSpeedMul: 0.8, rainRateMul: 0.75, lightningMul: 0.75, playerMaxHp: 60, dragonMaxHp: 4500, playerDmgMul: 1.25, bossDmgMul: 0.85 },
+  3: { name: '3단계 (보통)', rainSpeedMul: 0.95, rainRateMul: 0.9, lightningMul: 0.9, playerMaxHp: 50, dragonMaxHp: 4000, playerDmgMul: 1.0, bossDmgMul: 1.0 },
+  4: { name: '4단계 (어려움)', rainSpeedMul: 1.1, rainRateMul: 1.1, lightningMul: 1.05, playerMaxHp: 40, dragonMaxHp: 3500, playerDmgMul: 0.85, bossDmgMul: 1.25 },
+  5: { name: '5단계 (아주 어려움)', rainSpeedMul: 1.25, rainRateMul: 1.35, lightningMul: 1.25, playerMaxHp: 30, dragonMaxHp: 3000, playerDmgMul: 0.7, bossDmgMul: 1.5 },
 };
 
 // 스테이지 3개 설정
@@ -823,7 +823,7 @@ window.addEventListener('keydown', (e) => {
     if (gameState === 'playing' && (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom) && ultCharge >= 10) {
       ultCharge = 0;
       slashTimer = 18;
-      const maxHp = inDragonRoom ? Math.round(5000 * (DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp / 50)) : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+      const maxHp = inDragonRoom ? DIFFICULTY_SETTINGS[selectedDifficulty].dragonMaxHp : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
       const healAmtK = inDragonRoom ? 5000 : inWitchRoom ? 800 : currentStage === 11 ? 80 : 10;
       playerHp = Math.min(maxHp, playerHp + healAmtK); // 마녀 방에서는 800, 프리즘 시티에서는 80, 그 외엔 10 회복!
       playStarSound();
@@ -842,7 +842,7 @@ window.addEventListener('keydown', (e) => {
     if (gameState === 'playing' && (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom) && superCharge >= 5) {
       superCharge = 0;
       playerSuperFlashTimer = 25;
-      const maxHp = inDragonRoom ? Math.round(5000 * (DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp / 50)) : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+      const maxHp = inDragonRoom ? DIFFICULTY_SETTINGS[selectedDifficulty].dragonMaxHp : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
       const healAmtH = inDragonRoom ? 5000 : inWitchRoom ? 800 : currentStage === 11 ? 80 : 20;
       playerHp = Math.min(maxHp, playerHp + healAmtH);
       playClearSound();
@@ -1207,7 +1207,13 @@ function resetCatAndHazards() {
   ultCharge = 0;
   superCharge = 0;
   playerSuperFlashTimer = 0;
-  playerHp = DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+  playerHp = inDragonRoom
+    ? DIFFICULTY_SETTINGS[selectedDifficulty].dragonMaxHp
+    : inWitchRoom
+      ? 1000
+      : inHiddenBossRoom
+        ? 100
+        : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
   bossAttackTimer = 60;
   bossEventTimer = 300;
   bossHealTimer = 420;
@@ -1686,7 +1692,13 @@ function update() {
   ultCharge = 0;
   superCharge = 0;
   playerSuperFlashTimer = 0;
-  playerHp = DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
+  playerHp = inDragonRoom
+    ? DIFFICULTY_SETTINGS[selectedDifficulty].dragonMaxHp
+    : inWitchRoom
+      ? 1000
+      : inHiddenBossRoom
+        ? 100
+        : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
   bossAttackTimer = 60;
   bossEventTimer = 300;
   bossHealTimer = 420;
@@ -2274,15 +2286,15 @@ function update() {
 
   // 최종 보스: 우주 크리스탈 드래곤 업데이트!
   if (inDragonRoom && dragon.alive) {
-    // 기본적으로 운석이 계속 내려요 (수량 증가!)
-    if (frameCount % 16 === 0) {
-      for (let m = 0; m < 2; m++) {
+    // 기본적으로 운석이 계속 내려요 (수량 대폭 증가!)
+    if (frameCount % 12 === 0) {
+      for (let m = 0; m < 4; m++) {
         raindrops.push({
           x: cameraX + Math.random() * VIEW_WIDTH,
           y: -30 - m * 25,
           width: 24,
           height: 24,
-          speed: 6.5 + Math.random() * 2,
+          speed: 6.5 + Math.random() * 2.5,
           isBig: false,
         });
       }
@@ -2407,7 +2419,7 @@ function update() {
       if (inDragonCorridor) {
         inDragonCorridor = false;
         inDragonRoom = true;
-        playerHp = Math.round(5000 * (DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp / 50));
+        playerHp = DIFFICULTY_SETTINGS[selectedDifficulty].dragonMaxHp;
         bossProjectiles = [];
         raindrops = [];
         cat.x = 80;
