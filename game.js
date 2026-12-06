@@ -2078,7 +2078,7 @@ function update() {
     }
     if (!godMode && isColliding(cat, p, 2)) {
       bossProjectiles.splice(i, 1);
-      const dmg = inDragonRoom ? 2000 : inWitchRoom ? 50 : Math.max(1, Math.round((boss.hp <= 100 ? 5 : 1) * diff.bossDmgMul));
+      const dmg = p.dmg ? Math.round(p.dmg * diff.bossDmgMul) : inDragonRoom ? Math.round(2000 * diff.bossDmgMul) : inWitchRoom ? 50 : Math.max(1, Math.round((boss.hp <= 100 ? 5 : 1) * diff.bossDmgMul));
       playerHp -= dmg;
       playSplashSound();
       if (playerHp <= 0) {
@@ -2328,6 +2328,7 @@ function update() {
             vy: (dy / dist) * 4.8,
             width: 16,
             height: 16,
+            dmg: 100, // 소환된 마왕 데미지 100!
           });
         }
       }
