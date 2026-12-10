@@ -3223,7 +3223,13 @@ function draw() {
       ctx.fillStyle = `rgba(56, 189, 248, ${dragon.ultFlashTimer / 30})`;
       ctx.fillRect(dragonShield.x + dragonShield.width, 0, 1400, GROUND_Y);
     }
-    if (dragon.alive) drawDragon(dragon);
+    if (dragon.alive) {
+      dragon.deathAnim = 0;
+      drawDragon(dragon);
+    } else if (dragon.deathAnim === undefined || dragon.deathAnim < 90) {
+      dragon.deathAnim = (dragon.deathAnim || 0) + 1;
+      drawDragon(dragon);
+    }
     for (const d of dragonDemons) {
       if (d.alive) drawDemonKing(d);
     }
@@ -4182,7 +4188,15 @@ function drawDragon(b) {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
   ctx.save();
-  ctx.translate(cx, cy - 110);
+  if (!b.alive) {
+    const t = Math.min(1, (b.deathAnim || 0) / 90);
+    const shakeX = Math.sin((b.deathAnim || 0) * 0.9) * 14 * (1 - t);
+    ctx.translate(cx + shakeX, cy - 110 + t * 80);
+    ctx.rotate(t * 0.65);
+    ctx.globalAlpha = Math.max(0, 1 - t);
+  } else {
+    ctx.translate(cx, cy - 110);
+  }
   ctx.scale(2.5, 2.5); // 적당히 거대한 2.5배 크기!
   const walkStep = Math.sin(frameCount * 0.1) * 8;
 
@@ -4413,8 +4427,8 @@ function drawWitch(b) {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
   ctx.save();
-  ctx.translate(cx, cy - 110);
-  ctx.scale(2.5, 2.5); // 적당히 거대한 2.5배 크기!
+  ctx.translate(cx, cy - 28);
+  ctx.scale(1.5, 1.5); // 원래 크기!
   const walkStep = Math.sin(frameCount * 0.1) * 8;
 
   // 마녀 망토 & 몸통
@@ -4460,8 +4474,8 @@ function drawCrystalKnight(b) {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
   ctx.save();
-  ctx.translate(cx, cy - 110);
-  ctx.scale(2.5, 2.5); // 적당히 거대한 2.5배 크기!
+  ctx.translate(cx, cy - 28);
+  ctx.scale(1.5, 1.5); // 원래 크기!
   const walkStep = Math.sin(frameCount * 0.1) * 8;
 
   // 크리스탈 갑옷 몸통
@@ -4511,8 +4525,8 @@ function drawDemonKing(b) {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
   ctx.save();
-  ctx.translate(cx, cy - 110);
-  ctx.scale(2.5, 2.5); // 적당히 거대한 2.5배 크기!
+  ctx.translate(cx, cy - 28);
+  ctx.scale(1.5, 1.5); // 원래 크기!
   const walkStep = Math.sin(frameCount * 0.1) * 8;
 
   // 뒤에 큰 악마 날개
