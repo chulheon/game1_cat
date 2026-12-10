@@ -9,6 +9,8 @@ const progressFill = document.getElementById('progress-fill');
 
 const screenStart = document.getElementById('screen-start');
 const screenStageSelect = document.getElementById('screen-stage-select');
+const screenJobSelect = document.getElementById('screen-job-select');
+const jobSelectButtons = document.querySelectorAll('.job-select-btn');
 const screenClear = document.getElementById('screen-clear');
 const screenVictory = document.getElementById('screen-victory');
 const screenTimeout = document.getElementById('screen-timeout');
@@ -39,11 +41,11 @@ const JUMP_FORCE = -15.5; // 점프력을 더 높였어요
 
 // 난이도 5단계 설정 (난이도에 따라 고양이 체력, 고양이 데미지, 마왕 데미지도 바뀌어요!)
 const DIFFICULTY_SETTINGS = {
-  1: { name: '1단계 (아주 쉬움)', rainSpeedMul: 0.65, rainRateMul: 0.55, lightningMul: 0.6, playerMaxHp: 70, dragonMaxHp: 5000, dragonBossHp: 100000, playerDmgMul: 1.5, bossDmgMul: 0.7 },
-  2: { name: '2단계 (쉬움)', rainSpeedMul: 0.8, rainRateMul: 0.75, lightningMul: 0.75, playerMaxHp: 60, dragonMaxHp: 4500, dragonBossHp: 150000, playerDmgMul: 1.25, bossDmgMul: 0.85 },
-  3: { name: '3단계 (보통)', rainSpeedMul: 0.95, rainRateMul: 0.9, lightningMul: 0.9, playerMaxHp: 50, dragonMaxHp: 4000, dragonBossHp: 200000, playerDmgMul: 1.0, bossDmgMul: 1.0 },
-  4: { name: '4단계 (어려움)', rainSpeedMul: 1.1, rainRateMul: 1.1, lightningMul: 1.05, playerMaxHp: 40, dragonMaxHp: 3500, dragonBossHp: 300000, playerDmgMul: 0.85, bossDmgMul: 1.25 },
-  5: { name: '5단계 (아주 어려움)', rainSpeedMul: 1.25, rainRateMul: 1.35, lightningMul: 1.25, playerMaxHp: 30, dragonMaxHp: 3000, dragonBossHp: 500000, playerDmgMul: 0.7, bossDmgMul: 1.5 },
+  1: { name: '1단계 (아주 쉬움)', rainSpeedMul: 0.65, rainRateMul: 0.55, lightningMul: 0.6, playerMaxHp: 70, dragonMaxHp: 5000, dragonBossHp: 1000000, playerDmgMul: 1.5, bossDmgMul: 0.7 },
+  2: { name: '2단계 (쉬움)', rainSpeedMul: 0.8, rainRateMul: 0.75, lightningMul: 0.75, playerMaxHp: 60, dragonMaxHp: 4500, dragonBossHp: 1000000, playerDmgMul: 1.25, bossDmgMul: 0.85 },
+  3: { name: '3단계 (보통)', rainSpeedMul: 0.95, rainRateMul: 0.9, lightningMul: 0.9, playerMaxHp: 50, dragonMaxHp: 4000, dragonBossHp: 1000000, playerDmgMul: 1.0, bossDmgMul: 1.0 },
+  4: { name: '4단계 (어려움)', rainSpeedMul: 1.1, rainRateMul: 1.1, lightningMul: 1.05, playerMaxHp: 40, dragonMaxHp: 3500, dragonBossHp: 1000000, playerDmgMul: 0.85, bossDmgMul: 1.25 },
+  5: { name: '5단계 (아주 어려움)', rainSpeedMul: 1.25, rainRateMul: 1.35, lightningMul: 1.25, playerMaxHp: 30, dragonMaxHp: 3000, dragonBossHp: 1000000, playerDmgMul: 0.7, bossDmgMul: 1.5 },
 };
 
 // 스테이지 3개 설정
@@ -222,6 +224,13 @@ let alertMessage = '';
 let alertTimer = 0;
 let timeLeftSeconds = 300; // 5분 (300초)
 let invincibleTimer = 0; // 우산/갑옷 무적 시간 (5초 = 300프레임)
+let playerJob = 'mage'; // 'mage' | 'assassin' | 'warrior' | 'archer'
+let assassinBonusDmg = 0; // 암살자 전체공격(H) 사용 시 3초 동안 일반공격 데미지 +10 증가!
+let assassinBuffTimer = 0;
+let warriorUltBuffTimer = 0; // 전사 전체공격(H) 사용 시 3초 동안 궁극기 데미지 40!
+let archerMultiTimer = 0; // 궁수 전체공격(H) 사용 시 3초 동안 5발 발사!
+let archerUltDelay = 0; // 궁수 궁극기 0.5초(30프레임) 후 발동 타이머
+let meleeSlashEffect = 0; // 근접 베기 이펙트 타이머
 let godMode = false; // F2 테스트용 무적 모드
 let oneShotMode = false; // F4 테스트용 데미지 10000000 모드
 let easyMode = false; // 이지 모드 (10방 맞으면 처음부터, 나무/바위 증가, 무적아이템 2개)
@@ -624,6 +633,16 @@ btnEasyMode.addEventListener('click', () => {
 });
 
 // 버튼 이벤트
+jobSelectButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    initAudio();
+    playerJob = btn.dataset.job;
+    screenJobSelect.classList.add('hidden');
+    gameState = 'playing';
+    startBgm();
+  });
+});
+
 btnStart.addEventListener('click', () => {
   initAudio();
   currentStage = 1;
@@ -805,17 +824,105 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyJ') {
+    if (e.repeat) return; // 키를 꾹 누르고 있어도 연속 공격되지 않게!
     if (gameState === 'playing' && (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom) && slashTimer === 0) {
-      slashTimer = 6; // 일반공격 속도: 0.1초(6프레임)마다 1번!
+      slashTimer = playerJob === 'warrior' ? 30 : 6; // 전사는 0.5초(30프레임), 그 외엔 0.1초(6프레임)!
       playJumpSound();
-      playerProjectiles.push({
-        x: cat.x + cat.width / 2 + cat.facing * 20,
-        y: cat.y + 14,
-        vx: cat.facing * 8.5,
-        width: 16,
-        height: 16,
-        isUlt: false,
-      });
+      if (playerJob === 'assassin' || playerJob === 'warrior') {
+        const jobBonus = playerJob === 'warrior' ? 5 : assassinBonusDmg;
+        meleeSlashEffect = 10;
+        const meleeBox = {
+          x: cat.x + (cat.facing === 1 ? cat.width - 10 : -70),
+          y: cat.y - 10,
+          width: 80,
+          height: cat.height + 20,
+        };
+        if (inCastleCorridor || inPrismCorridor || inWitchCorridor || inDragonCorridor) {
+          for (const m of corridorMonsters) {
+            if (m.alive && isColliding(meleeBox, m, -6)) {
+              m.alive = false;
+              if (ultCharge < 10) ultCharge++;
+            }
+          }
+        }
+        if (inBossRoom && boss.alive && isColliding(meleeBox, boss, -10)) {
+          const base = 1 + jobBonus;
+          const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round(base * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+          boss.hp = Math.max(0, boss.hp - dmg);
+          if (ultCharge < 10) ultCharge++;
+          if (boss.hp <= 0) {
+            boss.alive = false;
+            playClearSound();
+            bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+          }
+        }
+        if (inHiddenBossRoom && hiddenBoss.alive && isColliding(meleeBox, hiddenBoss, -10)) {
+          const rawDmg = 10 + jobBonus;
+          const dmg = oneShotMode ? 10000000 : hiddenBoss.guarding ? Math.max(1, Math.floor(rawDmg / 3)) : rawDmg;
+          hiddenBoss.hp = Math.max(0, hiddenBoss.hp - dmg);
+          if (ultCharge < 10) ultCharge++;
+          if (hiddenBoss.hp <= 0) {
+            hiddenBoss.alive = false;
+            playClearSound();
+            bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+          }
+        }
+        if (inWitchRoom && witch.alive && isColliding(meleeBox, witch, -10)) {
+          const dmg = oneShotMode ? 10000000 : 50 + jobBonus;
+          witch.hp = Math.max(0, witch.hp - dmg);
+          if (ultCharge < 10) ultCharge++;
+          if (witch.hp <= 0) {
+            witch.alive = false;
+            playClearSound();
+            bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 };
+          }
+        }
+        if (inDragonRoom && dragon.alive) {
+          const demonsAlive = dragonDemons.some((d) => d.alive);
+          for (const d of dragonDemons) {
+            if (d.alive && isColliding(meleeBox, d, -10)) {
+              const dDmg = oneShotMode ? 10000000 : Math.max(1, Math.round((100 + jobBonus) * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+              d.hp = Math.max(0, d.hp - dDmg);
+              if (d.hp <= 0) d.alive = false;
+              if (ultCharge < 10) ultCharge++;
+            }
+          }
+          if (!demonsAlive && isColliding(meleeBox, dragon, -10)) {
+            const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round((100 + jobBonus) * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+            dragon.hp = Math.max(0, dragon.hp - dmg);
+            if (ultCharge < 10) ultCharge++;
+            if (dragon.hp <= 0) {
+              dragon.alive = false;
+              playClearSound();
+              bossPortal = { x: 1220, y: GROUND_Y - 110, width: 60, height: 110 };
+            }
+          }
+        }
+      } else if (playerJob === 'archer') {
+        // 궁수: 원거리 화살! (H 버프 중이면 한 번에 5발!)
+        const shots = archerMultiTimer > 0 ? [-2, -1, 0, 1, 2] : [0];
+        for (const spread of shots) {
+          playerProjectiles.push({
+            x: cat.x + cat.width / 2 + cat.facing * 20,
+            y: cat.y + 14 + spread * 6,
+            vx: cat.facing * 9.5,
+            vy: spread * 0.8,
+            width: 18,
+            height: 8,
+            isUlt: false,
+            isArrow: true,
+          });
+        }
+      } else {
+        playerProjectiles.push({
+          x: cat.x + cat.width / 2 + cat.facing * 20,
+          y: cat.y + 14,
+          vx: cat.facing * 8.5,
+          width: 16,
+          height: 16,
+          isUlt: false,
+        });
+      }
     }
     return;
   }
@@ -825,16 +932,104 @@ window.addEventListener('keydown', (e) => {
       slashTimer = 18;
       const maxHp = inDragonRoom ? DIFFICULTY_SETTINGS[selectedDifficulty].dragonMaxHp : inWitchRoom ? 1000 : inHiddenBossRoom ? 100 : DIFFICULTY_SETTINGS[selectedDifficulty].playerMaxHp;
       const healAmtK = inDragonRoom ? 5000 : inWitchRoom ? 800 : currentStage === 11 ? 80 : 10;
-      playerHp = Math.min(maxHp, playerHp + healAmtK); // 마녀 방에서는 800, 프리즘 시티에서는 80, 그 외엔 10 회복!
+      playerHp = Math.min(maxHp, playerHp + healAmtK);
       playStarSound();
-      playerProjectiles.push({
-        x: cat.x + cat.width / 2 + cat.facing * 24,
-        y: cat.y + 4,
-        vx: cat.facing * 10.5,
-        width: 38,
-        height: 38,
-        isUlt: true,
-      });
+      if (playerJob === 'warrior') {
+        // 전사 궁극기: 근접 강한 검 공격! (기본 25, H 버프 시 40!)
+        meleeSlashEffect = 18;
+        if (superCharge < 5) superCharge++;
+        const ultBase = warriorUltBuffTimer > 0 ? 40 : 25;
+        const meleeBox = {
+          x: cat.x + (cat.facing === 1 ? cat.width - 10 : -90),
+          y: cat.y - 20,
+          width: 100,
+          height: cat.height + 40,
+        };
+        if (inCastleCorridor || inPrismCorridor || inWitchCorridor || inDragonCorridor) {
+          for (const m of corridorMonsters) {
+            if (m.alive && isColliding(meleeBox, m, -10)) m.alive = false;
+          }
+        } else if (inBossRoom && boss.alive && isColliding(meleeBox, boss, -15)) {
+          const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round(ultBase * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+          boss.hp = Math.max(0, boss.hp - dmg);
+          if (boss.hp <= 0) { boss.alive = false; bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 }; }
+        } else if (inHiddenBossRoom && hiddenBoss.alive && isColliding(meleeBox, hiddenBoss, -15)) {
+          const dmg = oneShotMode ? 10000000 : hiddenBoss.guarding ? Math.floor(ultBase / 2) : ultBase + 10;
+          hiddenBoss.hp = Math.max(0, hiddenBoss.hp - dmg);
+          if (hiddenBoss.hp <= 0) { hiddenBoss.alive = false; bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 }; }
+        } else if (inWitchRoom && witch.alive && isColliding(meleeBox, witch, -15)) {
+          const dmg = oneShotMode ? 10000000 : ultBase + 280;
+          witch.hp = Math.max(0, witch.hp - dmg);
+          if (witch.hp <= 0) { witch.alive = false; bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 }; }
+        } else if (inDragonRoom && dragon.alive) {
+          const demonsAlive = dragonDemons.some((d) => d.alive);
+          const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round((ultBase + 980) * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+          for (const d of dragonDemons) {
+            if (d.alive && isColliding(meleeBox, d, -15)) {
+              d.hp = Math.max(0, d.hp - dmg);
+              if (d.hp <= 0) d.alive = false;
+            }
+          }
+          if (!demonsAlive && isColliding(meleeBox, dragon, -15)) {
+            dragon.hp = Math.max(0, dragon.hp - dmg);
+            if (dragon.hp <= 0) { dragon.alive = false; bossPortal = { x: 1220, y: GROUND_Y - 110, width: 60, height: 110 }; }
+          }
+        }
+      } else if (playerJob === 'assassin') {
+        // 암살자 궁극기: 맞은 적에게 텔레포트 + 데미지!
+        meleeSlashEffect = 16;
+        if (superCharge < 5) superCharge++;
+        let target = null;
+        if (inCastleCorridor || inPrismCorridor || inWitchCorridor || inDragonCorridor) {
+          target = corridorMonsters.find((m) => m.alive);
+          if (target) {
+            cat.x = target.x - cat.width;
+            target.alive = false;
+          }
+        } else if (inBossRoom && boss.alive) {
+          cat.x = boss.x - cat.width;
+          const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round(20 * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+          boss.hp = Math.max(0, boss.hp - dmg);
+          if (boss.hp <= 0) { boss.alive = false; bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 }; }
+        } else if (inHiddenBossRoom && hiddenBoss.alive) {
+          cat.x = hiddenBoss.x - cat.width;
+          const dmg = oneShotMode ? 10000000 : hiddenBoss.guarding ? 10 : 30;
+          hiddenBoss.hp = Math.max(0, hiddenBoss.hp - dmg);
+          if (hiddenBoss.hp <= 0) { hiddenBoss.alive = false; bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 }; }
+        } else if (inWitchRoom && witch.alive) {
+          cat.x = witch.x - cat.width;
+          const dmg = oneShotMode ? 10000000 : 300;
+          witch.hp = Math.max(0, witch.hp - dmg);
+          if (witch.hp <= 0) { witch.alive = false; bossPortal = { x: 760, y: GROUND_Y - 110, width: 60, height: 110 }; }
+        } else if (inDragonRoom && dragon.alive) {
+          const aliveDemon = dragonDemons.find((d) => d.alive);
+          if (aliveDemon) {
+            cat.x = aliveDemon.x - cat.width;
+            const dDmg = oneShotMode ? 10000000 : Math.max(1, Math.round(1000 * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+            aliveDemon.hp = Math.max(0, aliveDemon.hp - dDmg);
+            if (aliveDemon.hp <= 0) aliveDemon.alive = false;
+          } else {
+            cat.x = dragon.x - cat.width;
+            const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round(1000 * DIFFICULTY_SETTINGS[selectedDifficulty].playerDmgMul));
+            dragon.hp = Math.max(0, dragon.hp - dmg);
+            if (dragon.hp <= 0) { dragon.alive = false; bossPortal = { x: 1220, y: GROUND_Y - 110, width: 60, height: 110 }; }
+          }
+        }
+      } else if (playerJob === 'archer') {
+        // 궁수 궁극기: 0.5초(30프레임) 뒤에 센 활 발사!
+        archerUltDelay = 30;
+        alertMessage = '🏹 궁수 궁극기 조준 중... (0.5초 뒤 발사!)';
+        alertTimer = 40;
+      } else {
+        playerProjectiles.push({
+          x: cat.x + cat.width / 2 + cat.facing * 24,
+          y: cat.y + 4,
+          vx: cat.facing * 10.5,
+          width: 38,
+          height: 38,
+          isUlt: true,
+        });
+      }
     }
     return;
   }
@@ -846,6 +1041,28 @@ window.addEventListener('keydown', (e) => {
       const healAmtH = inDragonRoom ? 5000 : inWitchRoom ? 800 : currentStage === 11 ? 80 : 20;
       playerHp = Math.min(maxHp, playerHp + healAmtH);
       playClearSound();
+      if (playerJob === 'warrior') {
+        // 전사 전체공격(H): 3초 동안 궁극기 데미지 40 + 궁극기 자동 충전!
+        warriorUltBuffTimer = 180;
+        ultCharge = 10;
+        alertMessage = '⚔️ 전사 강화! 3초간 궁극기 데미지 40 + 궁극기 충전!';
+        alertTimer = 100;
+        return;
+      }
+      if (playerJob === 'assassin') {
+        // 암살자 전체공격(H): 10초(600프레임) 동안 투명 은신! (적들이 못 찾아요!)
+        assassinBuffTimer = 600;
+        alertMessage = '🥷 암살자 은신! 10초 동안 투명해져서 적이 못 찾아요!';
+        alertTimer = 100;
+        return;
+      }
+      if (playerJob === 'archer') {
+        // 궁수 전체공격(H): 3초(180프레임) 동안 일반공격 5발 발사!
+        archerMultiTimer = 180;
+        alertMessage = '🏹 궁수 강화! 3초 동안 화살 5발 연사!';
+        alertTimer = 100;
+        return;
+      }
       if (inCastleCorridor || inPrismCorridor || inWitchCorridor || inDragonCorridor) {
         for (const m of corridorMonsters) m.alive = false;
       }
@@ -1033,6 +1250,10 @@ function startStage(stageNum) {
 
   resetCatAndHazards();
   updateHUD();
+  if (stageNum === 11) {
+    gameState = 'job_select';
+    screenJobSelect.classList.remove('hidden');
+  }
 }
 
 function generateRandomPuddles(stage) {
@@ -1265,13 +1486,14 @@ function update() {
   if (enteringCastleTimer > 0) {
     enteringCastleTimer--;
     if (enteringCastleTimer <= 0) {
-      // 마왕성 안 복도로 입장! (10스테이지 유지)
+      // 마왕성 안 복도로 입장! (10스테이지 유지 + 직업 선택 팝업!)
       inCastleCorridor = true;
       cat.x = 80;
       cat.y = GROUND_Y - cat.height;
       cameraX = 0;
       generateCorridorMonsters({ isCorridor: true });
-      startBgm();
+      gameState = 'job_select';
+      screenJobSelect.classList.remove('hidden');
     }
     return;
   }
@@ -1298,6 +1520,29 @@ function update() {
   if (alertTimer > 0) alertTimer--;
   if (hitCooldown > 0) hitCooldown--;
   if (slashTimer > 0) slashTimer--;
+  if (meleeSlashEffect > 0) meleeSlashEffect--;
+  if (assassinBuffTimer > 0) {
+    assassinBuffTimer--;
+    if (assassinBuffTimer === 0) assassinBonusDmg = 0;
+  }
+  if (warriorUltBuffTimer > 0) warriorUltBuffTimer--;
+  if (archerMultiTimer > 0) archerMultiTimer--;
+  if (archerUltDelay > 0) {
+    archerUltDelay--;
+    if (archerUltDelay === 0) {
+      playStarSound();
+      playerProjectiles.push({
+        x: cat.x + cat.width / 2 + cat.facing * 24,
+        y: cat.y + 8,
+        vx: cat.facing * 12,
+        vy: 0,
+        width: 36,
+        height: 16,
+        isUlt: true,
+        isArrow: true,
+      });
+    }
+  }
   if (playerSuperFlashTimer > 0) playerSuperFlashTimer--;
   if (invincibleTimer > 0) {
     invincibleTimer--;
@@ -1794,10 +2039,11 @@ function update() {
   }
 
   // 10스테이지 마왕성 복도 / 프리즘 성 / 마녀 보석 복도 / 드래곤 복도 몬스터 업데이트 & 밟아 처치!
+  const isStealth = playerJob === 'assassin' && assassinBuffTimer > 0;
   if (inCastleCorridor || inPrismCorridor || inWitchCorridor || inDragonCorridor) {
     for (const m of corridorMonsters) {
       if (!m.alive) continue;
-      if (Math.abs(cat.x - m.x) < 520) {
+      if (!isStealth && Math.abs(cat.x - m.x) < 520) {
         m.x += cat.x > m.x ? 1.4 : -1.4;
       } else {
         m.x += m.vx;
@@ -1853,6 +2099,7 @@ function update() {
       p.y += (ty / dist) * spd;
     } else {
       p.x += p.vx;
+      if (p.vy) p.y += p.vy;
     }
     let hit = false;
 
@@ -1891,7 +2138,8 @@ function update() {
       const demonsAlive = dragonDemons.some((d) => d.alive);
       if (!hit && !demonsAlive && isColliding(p, dragon, 0)) {
         hit = true;
-        const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round((p.isUlt ? 1000 : 100) * diff.playerDmgMul));
+        const baseDmg = p.isUlt ? 1000 : p.isArrow ? 80 : 100;
+      const dmg = oneShotMode ? 10000000 : Math.max(1, Math.round(baseDmg * diff.playerDmgMul));
         dragon.hp = Math.max(0, dragon.hp - dmg);
         if (!p.isUlt && ultCharge < 10) ultCharge++;
         if (p.isUlt && superCharge < 5) superCharge++;
@@ -1907,7 +2155,7 @@ function update() {
 
     if (inWitchRoom && witch.alive && isColliding(p, witch, 0)) {
       hit = true;
-      const dmg = oneShotMode ? 10000000 : p.isUlt ? 300 : 50;
+      const dmg = oneShotMode ? 10000000 : p.isUlt ? 300 : p.isArrow ? 40 : 50;
       witch.hp = Math.max(0, witch.hp - dmg);
       if (!p.isUlt && ultCharge < 10) ultCharge++;
       if (p.isUlt && superCharge < 5) superCharge++;
@@ -1922,7 +2170,7 @@ function update() {
 
     if (inHiddenBossRoom && hiddenBoss.alive && isColliding(p, hiddenBoss, 0)) {
       hit = true;
-      const rawDmg = p.isUlt ? 30 : 10;
+      const rawDmg = p.isUlt ? 30 : p.isArrow ? 8 : 10;
       const dmg = oneShotMode ? 10000000 : hiddenBoss.guarding ? Math.max(1, Math.floor(rawDmg / 3)) : rawDmg;
       hiddenBoss.hp = Math.max(0, hiddenBoss.hp - dmg);
       if (!p.isUlt && ultCharge < 10) ultCharge++;
@@ -3304,10 +3552,38 @@ function draw() {
   // 고양이 그리기
   drawCat(cat, stage.isHell, stage.isSpace);
 
-  // 마법 고양이 원거리 공격 / 궁극기 그리기
+  // 마법 고양이 원거리 공격 / 궁극기 / 궁수 화살 그리기
   for (const p of playerProjectiles) {
     ctx.save();
-    if (p.isUlt) {
+    if (p.isArrow) {
+      const dir = p.vx >= 0 ? 1 : -1;
+      ctx.translate(p.x + p.width / 2, p.y + p.height / 2);
+      ctx.scale(dir, 1);
+      // 화살대
+      ctx.strokeStyle = p.isUlt ? '#fde047' : '#d97706';
+      ctx.lineWidth = p.isUlt ? 4 : 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(10, 0);
+      ctx.stroke();
+      // 뾰족한 화살촉
+      ctx.fillStyle = p.isUlt ? '#fef08a' : '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(16, 0);
+      ctx.lineTo(8, -5);
+      ctx.lineTo(8, 5);
+      ctx.closePath();
+      ctx.fill();
+      // 뒤쪽 깃털
+      ctx.strokeStyle = p.isUlt ? '#f97316' : '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(-16, -4);
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(-16, 4);
+      ctx.stroke();
+    } else if (p.isUlt) {
       ctx.fillStyle = '#fde047';
       ctx.shadowColor = '#38bdf8';
       ctx.shadowBlur = 18;
@@ -3585,41 +3861,175 @@ function drawCat(c, isHell = false, isSpace = false) {
 
   ctx.restore();
 
-  // 마왕성 복도와 마왕의 방, 프리즘 시티 전체: 마법 고양이(스태프 + 마법사 모자) 모습!
-  if (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom || currentStage === 11) {
-    // 마법사 모자
-    ctx.save();
-    ctx.translate(c.x + c.width / 2 + c.facing * 10, c.y + 2);
-    ctx.fillStyle = '#312e81';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 18, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-11, 0);
-    ctx.lineTo(0, -24);
-    ctx.lineTo(11, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#fde047';
-    ctx.fillRect(-10, -4, 20, 3);
-    ctx.restore();
+  // 암살자 은신(투명) 상태!
+  if (playerJob === 'assassin' && assassinBuffTimer > 0) {
+    ctx.globalAlpha = 0.35;
+  }
 
-    // 스태프 (지팡이)
-    ctx.save();
-    ctx.translate(c.x + c.width / 2 + c.facing * 16, c.y + c.height / 2 + 2);
-    ctx.scale(c.facing, 1);
-    ctx.rotate(slashTimer > 0 ? 0.65 : -0.2);
-    ctx.strokeStyle = '#92400e';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(0, 12);
-    ctx.lineTo(0, -26);
-    ctx.stroke();
-    ctx.fillStyle = ultCharge >= 10 ? '#fde047' : '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(0, -30, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  // 마왕성 복도와 마왕의 방, 프리즘 시티 전체: 직업별 고양이 모습!
+  if (inCastleCorridor || inBossRoom || inPrismCorridor || inHiddenBossRoom || inWitchCorridor || inWitchRoom || inDragonCorridor || inDragonRoom || currentStage === 11) {
+    if (playerJob === 'assassin') {
+      // 닌자 고양이 모습 (모자 없이 닌자 두건 + 붉은 머리띠 + 닌자 마스크!)
+      ctx.save();
+      ctx.translate(c.x + c.width / 2 + c.facing * 10, c.y + 2);
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(0, 4, 15, Math.PI, 0, false);
+      ctx.fill();
+      ctx.fillRect(-14, 10, 28, 10); // 닌자 입 가리개(두건)
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(-15, 0, 30, 5); // 붉은 머리띠
+      ctx.restore();
+
+      // 닌자 단검
+      ctx.save();
+      ctx.translate(c.x + c.width / 2 + c.facing * 18, c.y + c.height / 2 + 2);
+      ctx.scale(c.facing, 1);
+      ctx.rotate(meleeSlashEffect > 0 ? 1.2 : -0.3);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(4, -22);
+      ctx.lineTo(8, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      if (meleeSlashEffect > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(c.x + c.width / 2 + c.facing * 26, c.y + 18, 28, -0.9, 0.9);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (playerJob === 'warrior') {
+      // 전사 고양이 모습 (깃털 달린 기사 투구 + 황금 가드 대검!)
+      ctx.save();
+      ctx.translate(c.x + c.width / 2 + c.facing * 10, c.y + 2);
+      // 빨간 깃털 장식
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.ellipse(-4, -14, 9, 4, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      // 은빛 기사 투구
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 3, 15, Math.PI * 0.95, Math.PI * 0.05, false);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // 황금 테두리
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(-15, 0, 30, 4);
+      ctx.restore();
+
+      // 멋진 대검 (황금 가드 + 넓은 칼날)
+      ctx.save();
+      ctx.translate(c.x + c.width / 2 + c.facing * 18, c.y + c.height / 2 + 2);
+      ctx.scale(c.facing, 1);
+      ctx.rotate(meleeSlashEffect > 0 ? 1.25 : -0.35);
+      // 손잡이 & 황금 가드
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(-2, 0, 5, 8);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(-8, -3, 17, 4);
+      // 빛나는 대검 칼날
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-5, -3);
+      ctx.lineTo(-4, -32);
+      ctx.lineTo(0, -40);
+      ctx.lineTo(5, -32);
+      ctx.lineTo(6, -3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      if (meleeSlashEffect > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(c.x + c.width / 2 + c.facing * 28, c.y + 18, 32, -0.9, 0.9);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (playerJob === 'archer') {
+      // 궁수 고양이 모습 (초록 사냥꾼 모자 + 활!)
+      ctx.save();
+      ctx.translate(c.x + c.width / 2 + c.facing * 10, c.y + 2);
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 17, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-10, 0);
+      ctx.lineTo(-2, -20);
+      ctx.lineTo(10, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-10, -4, 20, 3);
+      ctx.restore();
+
+      // 활
+      ctx.save();
+      ctx.translate(c.x + c.width / 2 + c.facing * 16, c.y + c.height / 2);
+      ctx.scale(c.facing, 1);
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, -1.1, 1.1);
+      ctx.stroke();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(8, -16);
+      ctx.lineTo(8, 16);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      // 마법사 모자
+      ctx.save();
+      ctx.translate(c.x + c.width / 2 + c.facing * 10, c.y + 2);
+      ctx.fillStyle = '#312e81';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 18, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-11, 0);
+      ctx.lineTo(0, -24);
+      ctx.lineTo(11, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(-10, -4, 20, 3);
+      ctx.restore();
+
+      // 스태프 (지팡이)
+      ctx.save();
+      ctx.translate(c.x + c.width / 2 + c.facing * 16, c.y + c.height / 2 + 2);
+      ctx.scale(c.facing, 1);
+      ctx.rotate(slashTimer > 0 ? 0.65 : -0.2);
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, 12);
+      ctx.lineTo(0, -26);
+      ctx.stroke();
+      ctx.fillStyle = ultCharge >= 10 ? '#fde047' : '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(0, -30, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // 우주복 투명 헬멧 (7스테이지)
@@ -3772,176 +4182,163 @@ function drawDragon(b) {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(cx, cy - 110);
+  ctx.scale(2.5, 2.5); // 적당히 거대한 2.5배 크기!
+  const walkStep = Math.sin(frameCount * 0.1) * 8;
 
   const flap = Math.sin(frameCount * 0.14) * 0.28; // 날개짓 애니메이션
   const neckBob = Math.sin(frameCount * 0.08) * 6; // 목 움직임 애니메이션
 
-  // 1. 양쪽 큰 날개 (어두운 검정-붉은 날개막 + 뼈대 + 날개짓!)
-  const wingMembraneGrad = ctx.createLinearGradient(0, -80, 0, 40);
-  wingMembraneGrad.addColorStop(0, '#1e1b4b');
-  wingMembraneGrad.addColorStop(0.5, '#7f1d1d');
-  wingMembraneGrad.addColorStop(1, '#dc2626');
+  // 1. 근원의 모션 드래곤: 빛나는 주황·황금 에너지 블레이드 날개!
+  const wingMembraneGrad = ctx.createLinearGradient(0, -90, 0, 40);
+  wingMembraneGrad.addColorStop(0, '#f97316');
+  wingMembraneGrad.addColorStop(0.5, '#fbbf24');
+  wingMembraneGrad.addColorStop(1, '#fef08a');
 
-  // 왼쪽 날개 (회전)
+  // 왼쪽 에너지 날개 (더 크게!)
   ctx.save();
   ctx.translate(-18, -15);
   ctx.rotate(-flap);
   ctx.fillStyle = wingMembraneGrad;
-  ctx.strokeStyle = '#475569';
+  ctx.strokeStyle = '#fde047';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(-97, -60);
-  ctx.quadraticCurveTo(-77, -10, -90, 27);
-  ctx.quadraticCurveTo(-60, 10, -57, 43);
-  ctx.quadraticCurveTo(-32, 20, -27, 47);
+  ctx.lineTo(-138, -95);
+  ctx.lineTo(-105, -24);
+  ctx.lineTo(-125, 16);
+  ctx.lineTo(-82, 28);
+  ctx.lineTo(-54, 52);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  ctx.strokeStyle = '#334155';
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(-90, 27);
-  ctx.moveTo(0, 0);
-  ctx.lineTo(-57, 43);
-  ctx.stroke();
   ctx.restore();
 
-  // 오른쪽 날개 (회전)
+  // 오른쪽 에너지 날개 (더 크게!)
   ctx.save();
   ctx.translate(18, -15);
   ctx.rotate(flap);
   ctx.fillStyle = wingMembraneGrad;
-  ctx.strokeStyle = '#475569';
+  ctx.strokeStyle = '#fde047';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(97, -60);
-  ctx.quadraticCurveTo(77, -10, 90, 27);
-  ctx.quadraticCurveTo(60, 10, 57, 43);
-  ctx.quadraticCurveTo(32, 20, 27, 47);
+  ctx.lineTo(138, -95);
+  ctx.lineTo(105, -24);
+  ctx.lineTo(125, 16);
+  ctx.lineTo(82, 28);
+  ctx.lineTo(54, 52);
   ctx.closePath();
   ctx.fill();
-  ctx.stroke();
-  ctx.strokeStyle = '#334155';
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(90, 27);
-  ctx.moveTo(0, 0);
-  ctx.lineTo(57, 43);
   ctx.stroke();
   ctx.restore();
 
-  // 2. 검정 가시 꼬리 & 끝 지느러미
-  ctx.strokeStyle = '#1e293b';
+  // 2. 머리 반대쪽(오른쪽 뒤) 붉은 황금 꼬리!
+  ctx.strokeStyle = '#b91c1c';
   ctx.lineWidth = 14;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(-22, 55);
-  ctx.quadraticCurveTo(-85, 65, -95, 20);
+  ctx.moveTo(36, 36);
+  ctx.quadraticCurveTo(95, 55, 112, 10);
   ctx.stroke();
-  ctx.fillStyle = '#dc2626';
+  ctx.fillStyle = '#fbbf24';
   ctx.beginPath();
-  ctx.moveTo(-95, 20);
-  ctx.lineTo(-108, 8);
-  ctx.lineTo(-86, 12);
+  ctx.moveTo(112, 10);
+  ctx.lineTo(130, -6);
+  ctx.lineTo(104, 0);
   ctx.closePath();
   ctx.fill();
 
-  // 3. 검정 근육질 몸통 & 어두운 비늘 갑옷
-  const bodyGrad = ctx.createLinearGradient(-30, -20, 30, 65);
-  bodyGrad.addColorStop(0, '#334155');
-  bodyGrad.addColorStop(1, '#090d16');
+  // 3. 진홍빛 사족보행 몸통 (가로로 긴 용의 몸!)
+  const bodyGrad = ctx.createLinearGradient(-50, 0, 50, 50);
+  bodyGrad.addColorStop(0, '#dc2626');
+  bodyGrad.addColorStop(1, '#7f1d1d');
   ctx.fillStyle = bodyGrad;
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.ellipse(0, 24, 34, 42, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 26, 52, 28, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // 배 비늘 (어두운 은빛)
-  ctx.fillStyle = '#475569';
-  ctx.beginPath();
-  ctx.ellipse(0, 26, 20, 36, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.5;
-  for (let sy = -2; sy <= 52; sy += 9) {
+  // 등 위의 황금 칼날 갈기
+  ctx.fillStyle = '#fbbf24';
+  for (let dx = -25; dx <= 30; dx += 18) {
     ctx.beginPath();
-    ctx.moveTo(-16, sy);
-    ctx.quadraticCurveTo(0, sy + 5, 16, sy);
-    ctx.stroke();
-  }
-
-  // 4. 네 다리 & 발톱
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(-26, 48, 14, 34);
-  ctx.fillRect(12, 48, 14, 34);
-  ctx.fillStyle = '#e2e8f0';
-  for (const fx of [-28, -22, -16, 10, 16, 22]) {
-    ctx.beginPath();
-    ctx.moveTo(fx, 82);
-    ctx.lineTo(fx + 3, 89);
-    ctx.lineTo(fx + 6, 82);
-    ctx.fill();
-  }
-
-  // 5. S자로 굽은 검정 목 + 붉은 목 갈기
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 24;
-  ctx.beginPath();
-  ctx.moveTo(0, -10);
-  ctx.quadraticCurveTo(10 + neckBob * 0.5, -40, neckBob, -68);
-  ctx.stroke();
-
-  // 목 앞쪽 비늘
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 14;
-  ctx.beginPath();
-  ctx.moveTo(-2, -12);
-  ctx.quadraticCurveTo(6 + neckBob * 0.5, -40, -2 + neckBob, -66);
-  ctx.stroke();
-
-  // 목 뒤 붉은 가시 갈기
-  ctx.fillStyle = '#dc2626';
-  for (let my = -64; my <= -24; my += 10) {
-    ctx.beginPath();
-    ctx.moveTo(10 + neckBob * 0.5, my);
-    ctx.lineTo(26 + neckBob * 0.5, my - 5);
-    ctx.lineTo(12 + neckBob * 0.5, my + 6);
+    ctx.moveTo(dx, 2);
+    ctx.lineTo(dx + 12, -16);
+    ctx.lineTo(dx + 14, 2);
     ctx.closePath();
     ctx.fill();
   }
 
-  // 6. 진짜 용 같은 각진 머리 & 턱 & 이빨 & 뿔 & 비늘!
-  ctx.save();
-  ctx.translate(neckBob, 0);
+  // 황금 어깨 & 엉덩이 갑옷판
+  ctx.fillStyle = '#fbbf24';
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-42, 16, 22, 24, 6);
+  ctx.roundRect(22, 16, 22, 24, 6);
+  ctx.fill();
+  ctx.stroke();
 
-  // 입에서 불을 뿜는 효과!
+  // 황금 배 갑옷 + 빛나는 에너지 코어
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath();
+  ctx.ellipse(-4, 34, 38, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#a855f7'; // 드래곤 중앙 에너지 코어 (보라색)
+  ctx.beginPath();
+  ctx.arc(-18, 26, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 4. 사족보행 네 다리 (앞다리 2개 + 뒷다리 2개 걷는 모션!)
+  ctx.fillStyle = '#991b1b';
+  ctx.fillRect(-36 + walkStep, 42, 13, 36);
+  ctx.fillRect(-16 - walkStep, 44, 13, 34);
+  ctx.fillRect(16 - walkStep, 42, 13, 36);
+  ctx.fillRect(34 + walkStep, 44, 13, 34);
+  ctx.fillStyle = '#fde047';
+  for (const fx of [-38 + walkStep, -18 - walkStep, 14 - walkStep, 32 + walkStep]) {
+    ctx.beginPath();
+    ctx.moveTo(fx, 78);
+    ctx.lineTo(fx + 5, 85);
+    ctx.lineTo(fx + 10, 78);
+    ctx.fill();
+  }
+
+  // 5. 앞으로 쭉 뻗은 붉은 목 + 황금 갑옷 갈기
+  ctx.strokeStyle = '#b91c1c';
+  ctx.lineWidth = 24;
+  ctx.beginPath();
+  ctx.moveTo(-24, 10);
+  ctx.quadraticCurveTo(-48 + neckBob * 0.5, -24, -46 + neckBob, -54);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.moveTo(-26, 8);
+  ctx.quadraticCurveTo(-50 + neckBob * 0.5, -24, -48 + neckBob, -52);
+  ctx.stroke();
+
+  // 6. 앞으로 뻗은 모션 드래곤 머리 (황금 뿔 + 붉은 각진 얼굴 + 빛나는 눈!)
+  ctx.save();
+  ctx.translate(-46 + neckBob, 14);
+
   if (b.breathTimer > 50 || Math.floor(frameCount / 8) % 5 === 0) {
     const flameLen = 50 + Math.sin(frameCount * 0.6) * 14;
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.8)';
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
     ctx.beginPath();
     ctx.moveTo(-24, -70);
     ctx.lineTo(-24 - flameLen, -86);
     ctx.lineTo(-24 - flameLen, -54);
     ctx.closePath();
     ctx.fill();
-
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
-    ctx.beginPath();
-    ctx.moveTo(-24, -70);
-    ctx.lineTo(-24 - flameLen * 0.65, -78);
-    ctx.lineTo(-24 - flameLen * 0.65, -62);
-    ctx.closePath();
-    ctx.fill();
   }
 
-  // 위턱 & 각진 주둥이
-  ctx.fillStyle = '#1e293b';
-  ctx.strokeStyle = '#64748b';
+  ctx.fillStyle = '#dc2626';
+  ctx.strokeStyle = '#fbbf24';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(8, -86);
@@ -3952,57 +4349,43 @@ function drawDragon(b) {
   ctx.fill();
   ctx.stroke();
 
-  // 아래턱
-  ctx.fillStyle = '#0f172a';
+  // 근원의 모션 드래곤: 뒤로 날카롭게 뻗은 거대한 황금 칼날 쌍뿔 + 뺨 가시!
+  ctx.fillStyle = '#fde047';
+  ctx.strokeStyle = '#b45309';
+  ctx.lineWidth = 2;
+  // 위쪽 큰 황금 뿔
   ctx.beginPath();
-  ctx.moveTo(6, -62);
-  ctx.lineTo(-34, -54);
-  ctx.lineTo(-30, -48);
-  ctx.lineTo(10, -54);
+  ctx.moveTo(-4, -82);
+  ctx.lineTo(36, -126);
+  ctx.lineTo(18, -96);
+  ctx.lineTo(6, -78);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 아래쪽 황금 뿔
+  ctx.beginPath();
+  ctx.moveTo(4, -76);
+  ctx.lineTo(44, -108);
+  ctx.lineTo(24, -84);
+  ctx.lineTo(8, -70);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 뺨 황금 가시
+  ctx.beginPath();
+  ctx.moveTo(6, -68);
+  ctx.lineTo(26, -74);
+  ctx.lineTo(10, -60);
   ctx.closePath();
   ctx.fill();
 
-  // 날카로운 이빨
-  ctx.fillStyle = '#ffffff';
-  for (let tx = -34; tx <= -8; tx += 9) {
-    ctx.beginPath();
-    ctx.moveTo(tx, -61);
-    ctx.lineTo(tx + 3, -55);
-    ctx.lineTo(tx + 6, -61);
-    ctx.fill();
-  }
-
-  // 콧구멍
-  ctx.fillStyle = '#ef4444';
-  ctx.beginPath();
-  ctx.arc(-34, -70, 2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 뺨 가시 비늘 2개
-  ctx.fillStyle = '#475569';
-  ctx.beginPath();
-  ctx.moveTo(6, -74);
-  ctx.lineTo(22, -78);
-  ctx.lineTo(10, -68);
-  ctx.fill();
-
-  // 뒤로 굽은 쌍뿔
-  ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(-2, -84);
-  ctx.quadraticCurveTo(10, -108, 22, -118);
-  ctx.moveTo(6, -82);
-  ctx.quadraticCurveTo(22, -102, 32, -110);
-  ctx.stroke();
-
-  // 사나운 붉은 눈
-  ctx.fillStyle = '#ef4444';
+  // 빛나는 황금빛 눈
+  ctx.fillStyle = '#fde047';
   ctx.beginPath();
   ctx.ellipse(-14, -74, 5.5, 3, -0.2, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#fde047';
-  ctx.fillRect(-15, -76, 2, 4);
   ctx.restore();
 
   // 마왕 4마리가 살아있을 때 드래곤 무적 보호막 표시
@@ -4030,7 +4413,9 @@ function drawWitch(b) {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(cx, cy - 110);
+  ctx.scale(2.5, 2.5); // 적당히 거대한 2.5배 크기!
+  const walkStep = Math.sin(frameCount * 0.1) * 8;
 
   // 마녀 망토 & 몸통
   ctx.fillStyle = '#581c87';
@@ -4075,7 +4460,9 @@ function drawCrystalKnight(b) {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(cx, cy - 110);
+  ctx.scale(2.5, 2.5); // 적당히 거대한 2.5배 크기!
+  const walkStep = Math.sin(frameCount * 0.1) * 8;
 
   // 크리스탈 갑옷 몸통
   ctx.fillStyle = '#38bdf8';
@@ -4124,7 +4511,9 @@ function drawDemonKing(b) {
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(cx, cy - 110);
+  ctx.scale(2.5, 2.5); // 적당히 거대한 2.5배 크기!
+  const walkStep = Math.sin(frameCount * 0.1) * 8;
 
   // 뒤에 큰 악마 날개
   ctx.fillStyle = '#450a0a';
